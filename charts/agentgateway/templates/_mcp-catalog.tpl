@@ -131,7 +131,15 @@
 {{- $oauth := $registration.oauth -}}
 {{- if not (kindIs "map" $oauth) -}}{{- fail "MCP oauth must be a non-secret map" -}}{{- end -}}
 {{- range $field, $_ := $oauth -}}
-{{- if not (has $field (list "authorization_url" "token_url" "issuer" "client_id" "redirect_uri" "scopes" "client_secret_ref" "pkce" "token_endpoint_auth_method" "resource")) -}}{{- fail "unsupported MCP oauth field; plaintext secrets are forbidden" -}}{{- end -}}
+{{- if not (has $field (list "authorization_url" "token_url" "issuer" "client_id" "redirect_uri" "scopes" "client_secret_ref" "pkce" "token_endpoint_auth_method" "resource" "omit_resource" "expected_token_audience")) -}}{{- fail "unsupported MCP oauth field; plaintext secrets are forbidden" -}}{{- end -}}
+{{- end -}}
+{{- if or (hasKey $oauth "omit_resource") (hasKey $oauth "expected_token_audience") -}}
+{{- if not (and (kindIs "bool" $oauth.omit_resource) $oauth.omit_resource (eq $oauth.expected_token_audience "mcp-service")
+    (eq $registration.upstream_url "https://mcp.asana.com/v2/mcp") (eq $oauth.issuer "https://app.asana.com")
+    (eq $oauth.authorization_url "https://app.asana.com/-/oauth_authorize") (eq $oauth.token_url "https://app.asana.com/-/oauth_token")
+    (or (not (hasKey $oauth "resource")) (eq $oauth.resource "https://mcp.asana.com/v2"))) -}}
+{{- fail "omit_resource:true and expected_token_audience:mcp-service require the Asana MCP endpoint and its exact OAuth issuer and endpoints" -}}
+{{- end -}}
 {{- end -}}
 {{- $endpoints := list "authorization_url" "token_url" "redirect_uri" -}}
 {{- if hasKey $oauth "issuer" -}}{{- $endpoints = append $endpoints "issuer" -}}{{- end -}}

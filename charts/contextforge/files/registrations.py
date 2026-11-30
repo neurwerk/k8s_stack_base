@@ -65,8 +65,13 @@ def native_oauth(spec):
     else:
         require(oauth.get("client_secret_ref") == {"name": "contextforge-oauth-apps", "key": spec["id"]},
                 "Invalid OAuth Secret reference")
-    return {k: v for k, v in spec["oauth"].items() if k not in {"client_secret_ref", "pkce"}} | {
+    config = {k: v for k, v in oauth.items() if k not in {"client_secret_ref", "pkce"}} | {
         "grant_type": "authorization_code"}
+    if "expected_token_audience" in config:
+        # ContextForge uses resource as its configured (blocking) audience even
+        # when omit_resource suppresses it on authorize, exchange and refresh.
+        config["resource"] = config.pop("expected_token_audience")
+    return config
 
 
 def check_gateway(row, spec, team, owner, marker):
@@ -189,24 +194,31 @@ def reconcile_one(api, spec, team, owner, studio=None, oauth_record=None, applie
         spec = dict(spec, oauth=dict(spec["oauth"], client_id=oauth_record["clientId"]))
     elif spec.get("oauth_app_binding") and not spec["oauth"].get("client_id"):
         raise SetupError("OAuth client ID required")
-    if gateway is not None and oauth_record:
-        current = gateway.get("oauthConfig") or {}
-        add_resource = "resource" in spec["oauth"] and "resource" not in current
-    else:
-        add_resource = False
-    if gateway is not None and (changed or add_resource):
+    current = (gateway or {}).get("oauthConfig") or {}
+    add_resource = oauth_record and "resource" in spec["oauth"] and "resource" not in current
+    adopt_audience = "expected_token_audience" in (spec.get("oauth") or {}) and "omit_resource" not in current
+    if gateway is not None and (changed or add_resource or adopt_audience):
         previous_oauth = dict(spec["oauth"])
         if changed:
             previous_oauth["client_id"] = current.get("client_id")
-        if add_resource:
+        if adopt_audience:
+            previous_oauth.pop("expected_token_audience")
+            previous_oauth.pop("omit_resource")
+            # Only the verified old Asana resource (or no resource) may migrate.
+            previous_oauth["resource"] = "https://mcp.asana.com/v2"
+        if add_resource or (adopt_audience and "resource" not in current):
             previous_oauth.pop("resource")
         check_gateway(gateway, dict(spec, oauth=previous_oauth), team, owner, marker)
         if server:
             members(api, server, gateway, spec, team, owner, marker, server_owner)
         oauth = native_oauth(spec)
         if oauth.get("token_endpoint_auth_method") != "none":
-            require(bool(oauth_record["clientSecret"]), "Missing OAuth app credential")
-            oauth["client_secret"] = oauth_record["clientSecret"]
+            if adopt_audience and not changed:
+                # GatewayRead's masked value tells GatewayUpdate to retain the stored secret.
+                oauth["client_secret"] = current["client_secret"]
+            else:
+                require(bool(oauth_record["clientSecret"]), "Missing OAuth app credential")
+                oauth["client_secret"] = oauth_record["clientSecret"]
         api.request("PUT", "/gateways/" + gateway["id"], {"oauth_config": oauth})
         gateway = api.request("GET", "/gateways/" + gateway["id"])
     if gateway is None:
