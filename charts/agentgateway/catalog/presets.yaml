@@ -70,7 +70,7 @@ brave:
     port: 8080
     path: /mcp
     workload:
-      image: brave/brave-search-mcp-server:v2.1.0
+      image: brave/brave-search-mcp-server:v2.2.0
       env:
         BRAVE_MCP_TRANSPORT: http
         BRAVE_MCP_HOST: 0.0.0.0
