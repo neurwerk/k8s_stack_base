@@ -205,7 +205,7 @@ def reconcile_one(api, spec, team, owner, studio=None):
         server_api.request("POST", "/servers", {"server": {"id": spec["server_id"], "name": alias,
                     "description": marker + "/" + gateway["id"], "associated_tools": sorted(desired),
                     "associated_resources": [], "associated_prompts": [], "associated_a2a_agents": [],
-                    "oauth_enabled": False, "team_id": team, "visibility": spec["visibility"]},
+                    "team_id": team, "visibility": spec["visibility"]},
                     "team_id": team, "visibility": spec["visibility"]})
     server = api.request("GET", "/servers/" + spec["server_id"])
     require(members(api, server, gateway, spec, team, owner, marker, server_owner) == desired, "Server tool verification failed")
