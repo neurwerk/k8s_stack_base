@@ -6,6 +6,13 @@ metadata:
   labels:
     {{- include "postgres-operations.labels" . | nindent 4 }}
 data:
+  backup-pg-hba.conf: |
+    {{- if .Values.postgresBackup.enabled }}
+    host replication documentdb 0.0.0.0/0 scram-sha-256
+    host replication documentdb ::/0 scram-sha-256
+    {{- else }}
+    # Physical backups are disabled.
+    {{- end }}
   pg-ctl.sh: |
     #!/bin/bash
     set -euo pipefail
@@ -40,3 +47,15 @@ data:
     SELECT format('ALTER ROLE documentdb WITH LOGIN PASSWORD %L', :'admin_password') \gexec
     SQL
     echo "Operations PostgreSQL owner credential initialized."
+
+    {{- if .Values.postgresBackup.enabled }}
+    # pg_basebackup uses a replication connection, not a normal database
+    # connection. Preserve upstream HBA rules; the mounted include becomes
+    # empty when disabled and is optional when reverting to an older chart.
+    hba_file=$(psql --host=/var/run/postgresql --port="$POSTGRESQL_PORT" --username=documentdb --dbname=postgres --tuples-only --no-align --command='SHOW hba_file')
+    rule='include_if_exists "/opt/neurwerk/backup-pg-hba.conf"'
+    if ! grep -qxF "$rule" "$hba_file"; then
+      printf '\n%s\n' "$rule" >> "$hba_file"
+    fi
+    psql --host=/var/run/postgresql --port="$POSTGRESQL_PORT" --username=documentdb --dbname=postgres --set=ON_ERROR_STOP=1 --tuples-only --no-align --command='SELECT pg_reload_conf()' | grep -qx t
+    {{- end }}

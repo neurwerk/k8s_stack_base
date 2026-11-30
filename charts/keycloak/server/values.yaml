@@ -71,7 +71,7 @@ publicCertificates:
   useProduction: false
 
 k8sTools:
-  image: ghcr.io/neurwerk/k8s-stack-tooling:0.18.3@sha256:fa30429bb143f0176867741dcf55eae422d69157b5f033e9d007745dd3639d79
+  image: ghcr.io/neurwerk/k8s-stack-tooling:0.22.0@sha256:66f3705b8fe0679fdc05b8f2930186e2f0c6d886b35a358b131bfffc6d8eef76
 
 # Populated from the OpenBao-backed Helm input Secret.
 authKeycloakSecrets: {}
