@@ -35,8 +35,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/glitchtip/postgres
       status: included
       reason: Optional dedicated GlitchTip database using the existing operations PostgreSQL; requires
@@ -54,8 +54,8 @@ spec:
         version: 0.18.3
         source: https://redirect.github.com/neurwerk/k8s_stack_tooling/releases/tag/v0.18.3
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/glitchtip/secret-sync/initial-owner
       status: included
       reason: Optional initial local organization-owner credentials for native provisioning; never delivered
@@ -63,8 +63,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/glitchtip/adapter-access
       status: included
       reason: Optional reader credentials, internal CA distribution and scoped access; import the verified
@@ -72,8 +72,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/glitchtip/tailscale-access
       status: included
       reason: Optional egress allowance for only the managed GlitchTip UI proxy. Requires the existing
@@ -137,8 +137,8 @@ spec:
         version: 0.2.0
         source: https://github.com/neurwerk/k8s_stack_tooling/commit/f23e8caa6452facf8f3cf2c63961772f2684730a
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/docling/secret-sync/internal
       status: included
       reason: Optional internal Serve and extProc API-key delivery; preserve existing credentials and
@@ -146,8 +146,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/docling/secret-sync/external
       status: included
       reason: Optional extProc API-key delivery for complete external Serve; preserve the existing key
@@ -158,8 +158,8 @@ spec:
         version: 0.2.0
         source: https://github.com/neurwerk/k8s_stack_tooling/commit/f23e8caa6452facf8f3cf2c63961772f2684730a
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/docling/secret-sync
       status: included
       reason: Optional internal Serve credential composition; includes internal and extProc API-key delivery
@@ -167,8 +167,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/docling/reloader
       status: included
       reason: Optional Docling namespace watch and rotation RBAC; compose only after its namespace exists.
@@ -188,8 +188,8 @@ spec:
       - charts/docling
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/namespaces/maintenance
       status: included
       reason: Operator-tested optional maintenance; enable only when selected by the client.
@@ -221,8 +221,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/tailscale/access
       status: included
       reason: Optional separately owned API TCP transport; disabled and suspended by default pending explicit
@@ -244,8 +244,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
     - path: releases/contextforge/oauth-apps
       status: included
       reason: Provider application credential delivery is selected only with approved registrations; all
@@ -253,8 +253,8 @@ spec:
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
-        version: 0.8.13
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+        version: 0.8.14
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
   prerequisites:
   - name: flux
     version: 2.9.4
@@ -263,8 +263,8 @@ spec:
     version: 0.0.5
     source: oci://ghcr.io/clickhouse/clickhouse-operator-helm
   - name: openbao-stack-setup
-    version: 0.8.13
-    source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/93fd797ade2a8ee395e2020651c5e2bbf5208706
+    version: 0.8.14
+    source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/7dd379b961c81731d0e33a90a29e301cce25fea3
   - name: gateway-api-experimental
     version: 1.6.0
     source: https://github.com/kubernetes-sigs/gateway-api/releases/tag/v1.6.0
@@ -300,7 +300,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.7.1
+      version: 5.8.0
       appVersion: 1.7.0
       dependencyLock:
         digest: sha256:08cd4895c0e3b08ec6974dea5acf5c62b8d1b417aa302f8f6103ad5014b04c87
@@ -358,7 +358,7 @@ spec:
       version: 1.0.0
     - path: charts/contextforge
       name: contextforge
-      version: 0.7.0
+      version: 0.8.0
       appVersion: 1.1.2
     - path: charts/contextforge/certificates
       name: contextforge-certificates
@@ -547,15 +547,15 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.3.1
-      appVersion: 0.27.1
+      version: 2.4.0
+      appVersion: 0.28.0
     - path: charts/studio/shared
       name: studio-shared
       version: 1.0.0
     - path: charts/studio/web
       name: studio
-      version: 1.0.51
-      appVersion: 0.27.1
+      version: 1.1.0
+      appVersion: 0.28.0
     - path: charts/tailscale/access
       name: tailscale-access
       version: 0.1.1
@@ -915,17 +915,17 @@ spec:
       origins:
       - charts/pii-engine-model-sync/values.yaml
       - charts/pii-engine/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.27.1@sha256:23ddcd2dc1396c77f487ecc9268f30a388a8e2bcdbd94bde2ffd62863a8be0f2
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.28.0@sha256:bbb3a2b045631235e93390e8f191c31e9a0a56e914917153d6186fa6c2620b71
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.27.1@sha256:52e272aaae604f5178a25a6c64879cdfb47dc659f75ae81fba09e999740348af
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.28.0@sha256:73ee707461cc6bb9b6606945a865e6ffd03fa57605b5671b528e69f72deccb80
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.27.1@sha256:f560a2ac2fac02b6d513591e84d7cdc5d5e94202b9b2a06e769ca22b04828bb9
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.28.0@sha256:92ff6a12e8bd64aac1ade067d0033a504feda27687328fcc0fb05774f7d0666d
       pinned: true
       eligibility: included
       origins:

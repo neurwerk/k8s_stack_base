@@ -110,6 +110,7 @@ mcp-servers:
   # Studio owns tool publication and shared-key entry after the coordinated cutover.
   studioSetup:
     enabled: false
+    oauthAppsEnabled: false
   # Supplied only by the ESO values Secret: non-secret version/configured metadata.
   runtimeCredentials: {}
   # Non-routing upstream Pods retained when an MCP route moves to ContextForge.

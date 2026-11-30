@@ -14,6 +14,7 @@
 {{- if has "contextforge-studio-account-management" (list $global $member $owner) }}{{ fail "ContextForge account management role cannot be a default role" }}{{- end }}
 {{- $adminDiscovery := deepCopy $setup.adminDiscovery }}
 {{- $studioSetup := (index .Values "mcp-servers").studioSetup.enabled }}
+{{- $oauthApps := (index .Values "mcp-servers").studioSetup.oauthAppsEnabled | default false }}
 {{- if not $studioSetup }}{{ fail "ContextForge chart-owned publication has been removed; enable mcp-servers.studioSetup.enabled" }}{{- end }}
 {{- if $studioSetup }}{{- $_ := set $adminDiscovery "enabled" true }}{{- end }}
 {{- if not (kindIs "bool" $adminDiscovery.enabled) }}{{ fail "ContextForge adminDiscovery.enabled must be a boolean" }}{{- end }}
@@ -108,7 +109,28 @@ metadata:
   annotations:
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-delete-policy: before-hook-creation
+spec: {{ include "contextforge.setupJobSpec" (dict "root" . "periodic" false "oauthApps" $oauthApps) | nindent 2 }}
+{{- if $oauthApps }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-oauth-apps
 spec:
+  schedule: "* * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec: {{ include "contextforge.setupJobSpec" (dict "root" . "periodic" true "oauthApps" true) | nindent 6 }}
+{{- end }}
+{{- end }}
+
+{{- define "contextforge.setupJobSpec" }}
+{{- $periodic := .periodic }}
+{{- $oauthApps := .oauthApps }}
+{{- with .root }}
+{{- $setup := .Values.contextforge.setup }}
   activeDeadlineSeconds: {{ $setup.activeDeadlineSeconds }}
   backoffLimit: 0
   template:
@@ -132,11 +154,14 @@ spec:
           securityContext:
             {{- include "contextforge.containerSecurity" . | nindent 12 }}
           env:
+            {{- if $periodic }}
+            - {name: OAUTH_APP_CHANGES_ONLY, value: "true"}
+            {{- end }}
             {{- range list "DATABASE_URL" "PLATFORM_ADMIN_EMAIL" }}
             - name: {{ . }}
               valueFrom:
                 secretKeyRef:
-                  name: {{ $.Values.contextforge.existingSecret }}
+                  name: {{ $.root.Values.contextforge.existingSecret }}
                   key: {{ . }}
             {{- end }}
           resources:
@@ -146,6 +171,9 @@ spec:
             - {name: setup, mountPath: /setup, readOnly: true}
             - {name: trust, mountPath: /trust, readOnly: true}
             - {name: oauth-apps, mountPath: /oauth-apps, readOnly: true}
+            {{- if $oauthApps }}
+            - {name: studio-oauth-apps, mountPath: /studio-oauth-apps, readOnly: true}
+            {{- end }}
             - {name: tmp, mountPath: /tmp}
       volumes:
         {{- include "contextforge.trustVolumes" . | nindent 8 }}
@@ -153,6 +181,11 @@ spec:
           configMap: {name: {{ .Release.Name }}-setup-code}
         - name: oauth-apps
           secret: {secretName: contextforge-oauth-apps, optional: true, defaultMode: 0440}
+        {{- if $oauthApps }}
+        - name: studio-oauth-apps
+          secret: {secretName: contextforge-studio-oauth-apps, optional: true, defaultMode: 0440}
+        {{- end }}
         - name: tmp
           emptyDir: {sizeLimit: 32Mi}
+{{- end }}
 {{- end }}

@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 import secrets
@@ -197,6 +198,8 @@ def installed_projection(studio, results):
     for result in results:
         require(result["id"] in by_id, "Studio and registration projections disagree")
         entry = dict(by_id[result["id"]], gateway_id="", tool_names={})
+        if "oauth_app" in entry:
+            entry["oauth_app"]["applied"] = result["state"] != "error"
         if result["state"] != "error":
             require(entry["server_id"] == result["server_id"], "Server projection conflict")
             entry["gateway_id"] = result["gateway_id"]
@@ -221,6 +224,9 @@ def main():
     kube = API("https://kubernetes.default.svc", {"Authorization": "Bearer " + (sa / "token").read_text()},
                str(sa / "ca.crt"))
     source_path = "/api/v1/namespaces/infra-agentgateway/configmaps/infra-agentgateway-mcp-catalog"
+    db = Database()
+    # Serialize hook and periodic runs before reading desired and applied state.
+    db.rows("SELECT pg_advisory_lock(hashtext('contextforge-studio-setup'))")
     source = kube.request("GET", source_path)
     require(source["data"]["catalogHash"] == config["catalogHash"], "Waiting for the matching chart catalog")
     target = "/api/v1/namespaces/frontend-studio/configmaps/contextforge-setup"
@@ -238,7 +244,39 @@ def main():
     require(isinstance(registrations, list) and len(registrations) <= 200,
             "Catalog must contain at most 200 native registrations")
     previous_mappings = {r["id"]: r for r in json.loads(output.get("data", {}).get("mappings.json", "[]"))}
-    db = Database()
+    records = {}
+    if source["data"].get("studioOAuthApps") == "true":
+        directory = Path("/studio-oauth-apps")
+        for spec in registrations:
+            if not spec.get("oauth"):
+                continue
+            identity = spec["id"]
+            require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", identity), "Invalid integration ID")
+            file = directory / identity
+            if not file.exists():
+                require(not previous_mappings.get(identity, {}).get("oauth_revision"),
+                        "Missing applied OAuth app record")
+                continue
+            row = json.loads(file.read_text())
+            require(isinstance(row, dict) and set(row) == {"clientId", "clientSecret", "revision", "binding"}
+                    and row["binding"] == spec["oauth_app_binding"]
+                    and isinstance(row["clientId"], str) and len(row["clientId"]) <= 1024
+                    and isinstance(row["clientSecret"], str) and len(row["clientSecret"]) <= 16384
+                    and not any(ord(c) < 32 or ord(c) == 127 for c in row["clientId"] + row["clientSecret"])
+                    and type(row["revision"]) is int and row["revision"] >= 0,
+                    "Invalid OAuth app record")
+            records[identity] = row
+            entry = next(e for e in studio if e["id"] == identity)
+            entry["oauth_app"] = {
+                "client_id": row["clientId"], "requires_secret": "client_secret_ref" in spec["oauth"],
+                "redirect_uri": spec["oauth"]["redirect_uri"], "revision": row["revision"],
+            }
+    if os.environ.get("OAUTH_APP_CHANGES_ONLY") == "true":
+        prior = {i["id"]: i for i in json.loads(output["data"].get("studio.json", "[]"))}
+        if all(prior.get(k, {}).get("oauth_app", {}).get("revision") == v["revision"]
+               and previous_mappings.get(k, {}).get("oauth_revision") == v["revision"]
+               for k, v in records.items()):
+            return
     require(not db.rows("SELECT ur.role_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
                         "WHERE r.description LIKE %(marker)s", marker=MARKER + "/operator/%"),
             "Legacy operator grants remain; explicit access retirement required before setup")
@@ -255,7 +293,7 @@ def main():
     service_api = API(config["origin"], {"x-contextforge-account-email": config["serviceAccountEmail"]},
                       "/trust/ca.crt", api.deadline)
     results = reconcile(api, registrations, ids["team_id"], admin, previous_mappings,
-                        studio=(service_api, config["serviceAccountEmail"]))
+                        studio=(service_api, config["serviceAccountEmail"]), oauth_records=records)
     ids["setup_mode"] = "studio-v1"
     studio, mappings, statuses = installed_projection(studio, results)
     # Do not publish results for a catalog changed while this Job was running.

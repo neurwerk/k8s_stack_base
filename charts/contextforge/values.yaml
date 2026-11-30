@@ -67,6 +67,7 @@ contextforge:
 mcp-servers:
   studioSetup:
     enabled: false
+    oauthAppsEnabled: false
   upstreamWorkloads: []
   catalog:
     presets: {}
