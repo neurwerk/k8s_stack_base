@@ -131,13 +131,19 @@
 {{- $oauth := $registration.oauth -}}
 {{- if not (kindIs "map" $oauth) -}}{{- fail "MCP oauth must be a non-secret map" -}}{{- end -}}
 {{- range $field, $_ := $oauth -}}
-{{- if not (has $field (list "authorization_url" "token_url" "issuer" "client_id" "redirect_uri" "scopes" "client_secret_ref" "pkce" "token_endpoint_auth_method")) -}}{{- fail "unsupported MCP oauth field; plaintext secrets are forbidden" -}}{{- end -}}
+{{- if not (has $field (list "authorization_url" "token_url" "issuer" "client_id" "redirect_uri" "scopes" "client_secret_ref" "pkce" "token_endpoint_auth_method" "resource")) -}}{{- fail "unsupported MCP oauth field; plaintext secrets are forbidden" -}}{{- end -}}
 {{- end -}}
 {{- $endpoints := list "authorization_url" "token_url" "redirect_uri" -}}
 {{- if hasKey $oauth "issuer" -}}{{- $endpoints = append $endpoints "issuer" -}}{{- end -}}
+{{- if hasKey $oauth "resource" -}}{{- $endpoints = append $endpoints "resource" -}}{{- end -}}
 {{- range $field := $endpoints -}}
 {{- $url := get $oauth $field -}}
 {{- if or (not (kindIs "string" $url)) (not (regexMatch `^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9_./-]*)?$` (toString $url))) (regexMatch `(^|/)\.\.?(/|$)` (toString $url)) -}}{{- fail "MCP oauth endpoints must be approved HTTPS URLs without credentials, query or fragment" -}}{{- end -}}
+{{- end -}}
+{{- if hasKey $oauth "resource" -}}
+{{- $upstream := urlParse $registration.upstream_url -}}
+{{- $resource := urlParse $oauth.resource -}}
+{{- if or (ne $upstream.scheme $resource.scheme) (ne $upstream.host $resource.host) -}}{{- fail "MCP OAuth resource must share the upstream origin" -}}{{- end -}}
 {{- end -}}
 {{- if or (not (kindIs "string" $oauth.client_id)) (and (not $.studioOAuthApps) (empty $oauth.client_id)) -}}{{- fail "MCP oauth requires a nonempty client_id unless managed in Studio" -}}{{- end -}}
 {{- if ne $oauth.pkce true -}}{{- fail "MCP oauth requires pkce:true" -}}{{- end -}}

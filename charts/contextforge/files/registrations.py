@@ -189,12 +189,18 @@ def reconcile_one(api, spec, team, owner, studio=None, oauth_record=None, applie
         spec = dict(spec, oauth=dict(spec["oauth"], client_id=oauth_record["clientId"]))
     elif spec.get("oauth_app_binding") and not spec["oauth"].get("client_id"):
         raise SetupError("OAuth client ID required")
-    if changed and gateway is not None:
-        # Only the app credentials may change. First verify the existing native
-        # registration, including its exact endpoints, transport and ownership.
+    if gateway is not None and oauth_record:
         current = gateway.get("oauthConfig") or {}
-        check_gateway(gateway, dict(spec, oauth=dict(spec["oauth"], client_id=current.get("client_id"))),
-                      team, owner, marker)
+        add_resource = "resource" in spec["oauth"] and "resource" not in current
+    else:
+        add_resource = False
+    if gateway is not None and (changed or add_resource):
+        previous_oauth = dict(spec["oauth"])
+        if changed:
+            previous_oauth["client_id"] = current.get("client_id")
+        if add_resource:
+            previous_oauth.pop("resource")
+        check_gateway(gateway, dict(spec, oauth=previous_oauth), team, owner, marker)
         if server:
             members(api, server, gateway, spec, team, owner, marker, server_owner)
         oauth = native_oauth(spec)
