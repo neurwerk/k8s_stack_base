@@ -3,3 +3,5 @@ kind: Kustomization
 resources:
   - auth.yaml
   - operations.yaml
+  - auth-backup.yaml
+  - operations-backup.yaml

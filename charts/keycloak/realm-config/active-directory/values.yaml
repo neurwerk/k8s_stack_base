@@ -32,4 +32,4 @@ authKeycloak:
     egressCidrs: []
 
 k8sTools:
-  image: ghcr.io/neurwerk/k8s-stack-tooling:0.19.0@sha256:92915619aadce1cfb0031578e9ea95a26ad077fd0627b527516e0bca3c11f5db
+  image: ghcr.io/neurwerk/k8s-stack-tooling:0.22.0@sha256:66f3705b8fe0679fdc05b8f2930186e2f0c6d886b35a358b131bfffc6d8eef76

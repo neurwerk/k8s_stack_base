@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "properties": {
+    "postgresBackup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled", "server"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "server": {"enum": ["auth", "operations"]},
+        "toolingImage": {"type": "string"},
+        "nativeImages": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "auth": {"type": "string"},
+            "operations": {"type": "string"}
+          }
+        },
+        "storageClassName": {"type": "string"},
+        "size": {"type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi|Ti)$"},
+        "activeDeadlineSeconds": {"type": "integer", "minimum": 120, "maximum": 86400},
+        "ttlSecondsAfterFinished": {"type": "integer", "minimum": 60},
+        "resources": {"type": "object"}
+      }
+    }
+  }
+}

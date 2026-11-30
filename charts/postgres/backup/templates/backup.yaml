@@ -1,0 +1,239 @@
+{{- $b := .Values.postgresBackup -}}
+{{- if $b.enabled -}}
+{{- $server := printf "postgres-%s" $b.server -}}
+{{- $namespace := printf "infra-postgres-%s" $b.server -}}
+{{- if ne .Release.Namespace $namespace -}}{{ fail "Backups must be installed in their database server namespace" }}{{- end -}}
+{{- $tooling := required "postgresBackup.toolingImage requires a published backup-capable image" $b.toolingImage -}}
+{{- $version := regexFind `:[0-9]+\.[0-9]+\.[0-9]+@` $tooling | trimPrefix ":" | trimSuffix "@" -}}
+{{- if or (empty $version) (not (semverCompare ">=0.21.0" $version)) -}}{{ fail "postgresBackup.toolingImage requires Tooling 0.21.0 or newer" }}{{- end -}}
+{{- $native := required "postgresBackup.nativeImages must pin the selected database server image" (index $b.nativeImages $b.server) -}}
+{{- range $image := list $tooling $native -}}
+{{- if not (regexMatch `^.+:[^/@]+@sha256:[a-f0-9]{64}$` $image) -}}{{ fail "Backup images require full version tags and verified sha256 digests" }}{{- end -}}
+{{- end -}}
+{{- $name := printf "%s-backup" $server -}}
+{{- $database := index .Values (ternary "postgresAuth" "postgresOperations" (eq $b.server "auth")) | default dict -}}
+{{- $storage := $database.persistence | default dict -}}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ required "Configure database storage or postgresBackup.storageClassName" (default $storage.storageClassName $b.storageClassName) | quote }}
+  resources:
+    requests:
+      storage: {{ $b.size }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Template for kubectl create job --from=cronjob/...; never scheduled.
+  suspend: true
+  schedule: "0 0 1 1 *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: {{ $b.activeDeadlineSeconds }}
+      ttlSecondsAfterFinished: {{ $b.ttlSecondsAfterFinished }}
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: postgres-backup
+            app.kubernetes.io/instance: {{ $name }}
+        spec:
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          # The downloader owns the RWO volume's node; Jobs mount it there.
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - labelSelector:
+                    matchLabels:
+                      app.kubernetes.io/name: postgres-backup-download
+                      app.kubernetes.io/instance: {{ $name }}
+                  topologyKey: kubernetes.io/hostname
+          containers:
+            - name: dump
+              image: {{ $native | quote }}
+              command: [/bin/sh, -ec]
+              args:
+                - |
+                  umask 077
+                  cd /backups
+                  work=$(mktemp -d .backup-XXXXXXXX)
+                  trap 'rm -rf -- "$work"' EXIT
+                  name="postgres-{{ $b.server }}-$(date -u +%Y-%m-%dT%H-%M-%SZ)-$(cut -c1-8,10-13 /proc/sys/kernel/random/uuid).tar"
+                  inventory() {
+                    psql -XAwqt -v ON_ERROR_STOP=1 -c 'SELECT json_agg(datname ORDER BY datname) FROM pg_database'
+                  }
+                  eligible=$(psql -XAwqt -v ON_ERROR_STOP=1 -c "SELECT rolsuper AND NOT pg_is_in_recovery() AND NOT EXISTS (SELECT FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')) FROM pg_roles WHERE rolname = current_user")
+                  if [ "$eligible" != t ]; then
+                    echo "Backup requires a primary, a superuser and only built-in tablespaces" >&2
+                    exit 1
+                  fi
+                  inventory > "$work/before"
+                  pg_basebackup -w -D - -Ft -X fetch --manifest-checksums=SHA256 > "$work/$name"
+                  inventory > "$work/after"
+                  cmp -s "$work/before" "$work/after"
+                  (cd "$work" && sha256sum "$name" > "$name.sha256")
+                  mv "$work/$name.sha256" .
+                  mv "$work/$name" .
+                  echo "Completed backup: $name"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources: {{- toYaml $b.resources | nindent 16 }}
+              env:
+                - {name: PGDATABASE, value: postgres}
+                - {name: PGCONNECT_TIMEOUT, value: "10"}
+                - {name: PGHOST, value: {{ $server | quote }}}
+                - {name: PGPORT, value: "5432"}
+                - {name: PGUSER, value: {{ ternary "postgres" "documentdb" (eq $b.server "auth") | quote }}}
+                - {name: PGSSLMODE, value: {{ ternary "verify-full" "disable" (eq $b.server "auth") | quote }}}
+                - {name: PGSSLROOTCERT, value: /ca/ca.crt}
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: {name: {{ $server }}-secret, key: admin-password}
+              volumeMounts:
+                - {name: backups, mountPath: /backups}
+                {{- if eq $b.server "auth" }}
+                - {name: ca, mountPath: /ca, readOnly: true}
+                {{- end }}
+          volumes:
+            - name: backups
+              persistentVolumeClaim: {claimName: {{ $name }}}
+            {{- if eq $b.server "auth" }}
+            - name: ca
+              configMap: {name: infra-openbao-ca-bundle}
+            {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}-download
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-backup-download
+      app.kubernetes.io/instance: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-backup-download
+        app.kubernetes.io/instance: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: download
+          image: {{ $tooling | quote }}
+          command: [postgres-backup, serve]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {{- toYaml $b.resources | nindent 12 }}
+          livenessProbe:
+            exec:
+              command: [python, -c, "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          readinessProbe:
+            exec:
+              command: [python, -c, "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+            periodSeconds: 5
+          volumeMounts:
+            - {name: backups, mountPath: /backups, readOnly: true}
+      volumes:
+        - name: backups
+          persistentVolumeClaim: {claimName: {{ $name }}}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-backup
+      app.kubernetes.io/instance: {{ $name }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {k8s-app: kube-dns}
+      ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    - to:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $server }}
+              app.kubernetes.io/instance: {{ $server }}
+      ports:
+        - {port: {{ ternary 5432 9712 (eq $b.server "auth") }}, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-database
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $server }}
+      app.kubernetes.io/instance: {{ $server }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres-backup
+              app.kubernetes.io/instance: {{ $name }}
+      ports:
+        - {port: {{ ternary 5432 9712 (eq $b.server "auth") }}, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}-download
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres-backup-download
+      app.kubernetes.io/instance: {{ $name }}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: []
+{{- end }}

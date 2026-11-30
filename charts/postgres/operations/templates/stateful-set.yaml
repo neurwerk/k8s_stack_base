@@ -104,6 +104,10 @@ spec:
               mountPath: /opt/neurwerk/pg-ctl.sh
               subPath: pg-ctl.sh
               readOnly: true
+            - name: bootstrap
+              mountPath: /opt/neurwerk/backup-pg-hba.conf
+              subPath: backup-pg-hba.conf
+              readOnly: true
             - name: tls
               mountPath: /etc/documentdb/tls
               readOnly: true

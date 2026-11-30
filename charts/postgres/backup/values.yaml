@@ -1,0 +1,16 @@
+postgresBackup:
+  # Enable to install the manual Job template and its retained output volume.
+  enabled: false
+  server: auth
+  toolingImage: ghcr.io/neurwerk/k8s-stack-tooling:0.22.0@sha256:66f3705b8fe0679fdc05b8f2930186e2f0c6d886b35a358b131bfffc6d8eef76
+  # Use the same native image version as the selected server.
+  nativeImages:
+    auth: docker.io/library/postgres:18.6-alpine3.24@sha256:9ba53c7d41ea093baf5c1ba635ba5434c4f979880527d49bb7d9237d3193085b
+    operations: ghcr.io/documentdb/documentdb/documentdb-local:pg18-1.2.0@sha256:36ed36e9efafa5b306c5e1db01ae41711544659b99bc20b72f569156b14db865
+  storageClassName: ""
+  size: 20Gi
+  activeDeadlineSeconds: 3600
+  ttlSecondsAfterFinished: 3600
+  resources:
+    requests: {cpu: 100m, memory: 128Mi}
+    limits: {cpu: "1", memory: 512Mi}
