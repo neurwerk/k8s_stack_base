@@ -127,7 +127,7 @@ def members(api, server, gateway, spec, team, owner, marker, server_owner=None):
     return set(ids)
 
 
-def reconcile(api, specs, team, owner, previous=None, studio=None):
+def reconcile(api, specs, team, owner, previous=None, studio=None, oauth_records=None):
     """Yield each provider for immediate projection before starting the next."""
     previous = previous or {}
     for values in ([s["id"] for s in specs], [s["server_id"] for s in specs],
@@ -142,7 +142,11 @@ def reconcile(api, specs, team, owner, previous=None, studio=None):
                         "Previously published native mapping changed")
                 # Alias verification still rejects a replacement gateway with the same name.
                 spec = dict(spec, gateway_id=old["gateway_id"])
-            result = reconcile_one(api, spec, team, owner, studio=studio)
+            record = (oauth_records or {}).get(spec["id"])
+            result = reconcile_one(api, spec, team, owner, studio=studio,
+                                   oauth_record=record, applied=old.get("oauth_revision", 0))
+            if record:
+                result["oauth_revision"] = record["revision"]
         except Exception as exc:
             # No response bodies or exception messages may enter publication data.
             old = previous.get(spec["id"], {})
@@ -153,7 +157,7 @@ def reconcile(api, specs, team, owner, previous=None, studio=None):
         yield result
 
 
-def reconcile_one(api, spec, team, owner, studio=None):
+def reconcile_one(api, spec, team, owner, studio=None, oauth_record=None, applied=0):
     require(studio is not None and spec.get("studio_managed") is True and spec["visibility"] == "public",
             "Studio requires a managed private-ingress server")
     alias = "neurwerk-contextforge-" + spec["id"]
@@ -177,6 +181,28 @@ def reconcile_one(api, spec, team, owner, studio=None):
     server = servers[0] if servers else None
     server_api, server_owner = studio
     require(server is None or gateway is not None, "Server lost its gateway; refusing to replace")
+    approved_hash = config_hash(spec)
+    changed = oauth_record is not None and oauth_record["revision"] > applied
+    if oauth_record:
+        require(oauth_record["revision"] >= applied, "Stale OAuth application revision")
+        require(oauth_record["clientId"], "OAuth client ID required")
+        spec = dict(spec, oauth=dict(spec["oauth"], client_id=oauth_record["clientId"]))
+    elif spec.get("oauth_app_binding") and not spec["oauth"].get("client_id"):
+        raise SetupError("OAuth client ID required")
+    if changed and gateway is not None:
+        # Only the app credentials may change. First verify the existing native
+        # registration, including its exact endpoints, transport and ownership.
+        current = gateway.get("oauthConfig") or {}
+        check_gateway(gateway, dict(spec, oauth=dict(spec["oauth"], client_id=current.get("client_id"))),
+                      team, owner, marker)
+        if server:
+            members(api, server, gateway, spec, team, owner, marker, server_owner)
+        oauth = native_oauth(spec)
+        if oauth.get("token_endpoint_auth_method") != "none":
+            require(bool(oauth_record["clientSecret"]), "Missing OAuth app credential")
+            oauth["client_secret"] = oauth_record["clientSecret"]
+        api.request("PUT", "/gateways/" + gateway["id"], {"oauth_config": oauth})
+        gateway = api.request("GET", "/gateways/" + gateway["id"])
     if gateway is None:
         payload = {"name": alias, "description": marker, "url": spec["upstream_url"],
                    "transport": spec["transport"], "auth_type": "none", "passthrough_headers": [],
@@ -184,7 +210,7 @@ def reconcile_one(api, spec, team, owner, studio=None):
         if spec.get("oauth"):
             oauth = native_oauth(spec)
             if oauth.get("token_endpoint_auth_method") != "none":
-                secret = Path("/oauth-apps", spec["id"]).read_text()
+                secret = oauth_record["clientSecret"] if oauth_record else Path("/oauth-apps", spec["id"]).read_text()
                 require(secret.strip() and len(secret) <= 16384 and not any(ord(c) < 32 for c in secret),
                         "Invalid OAuth app credential; value hidden")
                 oauth["client_secret"] = secret
@@ -210,6 +236,6 @@ def reconcile_one(api, spec, team, owner, studio=None):
     server = api.request("GET", "/servers/" + spec["server_id"])
     require(members(api, server, gateway, spec, team, owner, marker, server_owner) == desired, "Server tool verification failed")
     return {"id": spec["id"], "gateway_id": gateway["id"], "server_id": spec["server_id"],
-            "approved_config_hash": config_hash(spec),
+            "approved_config_hash": approved_hash,
             "setup_mode": "studio-v1",
             "state": "pending-discovery", "error_code": None}

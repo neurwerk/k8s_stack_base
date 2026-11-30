@@ -2,6 +2,15 @@
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "mcp-servers": {
+      "type": "object",
+      "properties": {
+        "studioSetup": {
+          "type": "object",
+          "properties": {"oauthAppsEnabled": {"type": "boolean"}}
+        }
+      }
+    },
     "contextforge": {
       "type": "object",
       "properties": {
