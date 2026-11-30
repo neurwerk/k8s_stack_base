@@ -11,6 +11,7 @@
 {{- $member := required "ContextForge setup requires trustedProxy.defaultTeamMemberRole" $proxy.defaultTeamMemberRole }}
 {{- $owner := required "ContextForge setup requires ownerRoleName" $setup.ownerRoleName }}
 {{- if ne (len (uniq (list $global $member $owner))) 3 }}{{ fail "ContextForge setup role names must be distinct" }}{{- end }}
+{{- if has "contextforge-studio-account-management" (list $global $member $owner) }}{{ fail "ContextForge account management role cannot be a default role" }}{{- end }}
 {{- $adminDiscovery := deepCopy $setup.adminDiscovery }}
 {{- $studioSetup := (index .Values "mcp-servers").studioSetup.enabled }}
 {{- if not $studioSetup }}{{ fail "ContextForge chart-owned publication has been removed; enable mcp-servers.studioSetup.enabled" }}{{- end }}
