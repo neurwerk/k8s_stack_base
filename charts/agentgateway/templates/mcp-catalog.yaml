@@ -46,8 +46,8 @@
 {{- $_ := set $registration "studio_managed" true -}}
 {{- $_ := set $registration "credential" $server.credential -}}
 {{- if and (index $.Values "mcp-servers").studioSetup.oauthAppsEnabled $registration.oauth -}}
-{{- /* A same-origin resource narrows the audience; existing app credentials still belong to this upstream. */ -}}
-{{- $binding := list $native.serverId $server.name $registration.upstream_url (omit $registration.oauth "client_id" "resource") -}}
+{{- /* Audience policy does not change the app's issuer, endpoints or upstream. */ -}}
+{{- $binding := list $native.serverId $server.name $registration.upstream_url (omit $registration.oauth "client_id" "resource" "omit_resource" "expected_token_audience") -}}
 {{- $_ := set $registration "oauth_app_binding" ($binding | toJson | sha256sum) -}}
 {{- end -}}
 {{- if $connection.native_url -}}

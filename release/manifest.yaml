@@ -300,7 +300,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.8.1
+      version: 5.8.2
       appVersion: 1.7.0
       dependencyLock:
         digest: sha256:08cd4895c0e3b08ec6974dea5acf5c62b8d1b417aa302f8f6103ad5014b04c87
@@ -358,7 +358,7 @@ spec:
       version: 1.0.0
     - path: charts/contextforge
       name: contextforge
-      version: 0.8.1
+      version: 0.8.2
       appVersion: 1.1.2
     - path: charts/contextforge/certificates
       name: contextforge-certificates
