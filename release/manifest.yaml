@@ -399,11 +399,11 @@ spec:
       appVersion: '1.0'
     - path: charts/glitchtip
       name: glitchtip
-      version: 0.1.12
+      version: 0.1.13
       appVersion: 6.2.6
     - path: charts/keycloak/addon-access
       name: keycloak-addon-access
-      version: 0.1.8
+      version: 0.1.9
     - path: charts/keycloak/addon-oidc
       name: addon-oidc
       version: 0.2.4
