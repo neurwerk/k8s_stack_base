@@ -282,7 +282,7 @@ prerequisites:
   source: https://github.com/external-secrets/external-secrets/releases/tag/v2.9.0
 - name: documentdb-cpu-baseline
   version: x86-64-v3
-  source: https://github.com/documentdb/documentdb/blob/v0.116-0/pg_documentdb_gw/.cargo/config.toml
+  source: https://github.com/documentdb/documentdb/blob/v1.2-0/pg_documentdb_gw/.cargo/config.toml
 exceptions:
 - artifact: charts/postgres/operations:documentdb-database-rbac
   owner: platform
