@@ -1,4 +1,6 @@
 # IMAGE SOURCE: upstream
+postgresBackup:
+  enabled: false
 postgresOperations:
   # Exact client-approved NetworkPolicy peers for the sole document-store product.
   documentdbIngressPeers: []

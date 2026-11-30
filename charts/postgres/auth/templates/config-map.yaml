@@ -8,6 +8,10 @@ metadata:
 data:
   pg_hba.conf: |
     local all all trust
+    {{- if .Values.postgresBackup.enabled }}
+    hostssl replication postgres 0.0.0.0/0 scram-sha-256
+    hostssl replication postgres ::/0 scram-sha-256
+    {{- end }}
     hostssl all all 0.0.0.0/0 scram-sha-256
     hostssl all all ::0/0 scram-sha-256
     hostnossl all all 0.0.0.0/0 reject
