@@ -282,7 +282,7 @@ spec:
     source: https://github.com/external-secrets/external-secrets/releases/tag/v2.9.0
   - name: documentdb-cpu-baseline
     version: x86-64-v3
-    source: https://github.com/documentdb/documentdb/blob/v0.116-0/pg_documentdb_gw/.cargo/config.toml
+    source: https://github.com/documentdb/documentdb/blob/v1.2-0/pg_documentdb_gw/.cargo/config.toml
   exceptions:
   - artifact: charts/postgres/operations:documentdb-database-rbac
     owner: platform
@@ -526,8 +526,8 @@ spec:
       appVersion: pg18-0.116.0
     - path: charts/postgres/operations
       name: infra-postgres-operations
-      version: 1.5.0
-      appVersion: pg18-0.116.0
+      version: 1.6.0
+      appVersion: pg18-1.2.0
     - path: charts/reloader
       name: infra-reloader
       version: 1.0.2
@@ -872,6 +872,10 @@ spec:
       origins:
       - charts/postgres/addon/values.yaml
       - charts/postgres/documentdb-addon/values.yaml
+    - reference: ghcr.io/documentdb/documentdb/documentdb-local:pg18-1.2.0@sha256:36ed36e9efafa5b306c5e1db01ae41711544659b99bc20b72f569156b14db865
+      pinned: true
+      eligibility: included
+      origins:
       - charts/postgres/operations/values.yaml
     - reference: ghcr.io/external-secrets/external-secrets:v2.9.0
       pinned: true
