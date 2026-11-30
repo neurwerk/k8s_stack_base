@@ -13,7 +13,7 @@ spec:
   compatibility:
     stableUpgrade: supported
     upgradesFromAlphaRevisions:
-    - 85df0210e7823b36edf383717b0071d078011e9b
+    - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
     downgrade: unsupported
     recovery: component-native-restore
   packages:
@@ -301,7 +301,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.8.0
+      version: 5.8.1
       appVersion: 1.7.0
       dependencyLock:
         digest: sha256:08cd4895c0e3b08ec6974dea5acf5c62b8d1b417aa302f8f6103ad5014b04c87
@@ -359,7 +359,7 @@ spec:
       version: 1.0.0
     - path: charts/contextforge
       name: contextforge
-      version: 0.8.0
+      version: 0.8.1
       appVersion: 1.1.2
     - path: charts/contextforge/certificates
       name: contextforge-certificates
@@ -1124,7 +1124,7 @@ spec:
       lua: 5.4.9
   provenance:
     previousTag: v0.3.43
-    includedThrough: 85df0210e7823b36edf383717b0071d078011e9b
+    includedThrough: 92e55c5e134ba92446d6b23cdfe82e61d70acebb
     commits:
     - cbb6a6ba23a7a763a5035a9c9865089b5e04ac67
     - a9c4b932eef66df6ef1695312fa1b1f872e49220
@@ -1162,4 +1162,7 @@ spec:
     - 78c3ccd67b0d886e9a43cca0856373d95b3ea25c
     - 1b1745baedd4957b919cd33160d11d015af3ee99
     - 85df0210e7823b36edf383717b0071d078011e9b
-    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...85df0210e7823b36edf383717b0071d078011e9b
+    - 4f3e03d60dfe057015d28a45e348920df3e59cb9
+    - 21163b91284d4f781f135548f8539ba855e64ff3
+    - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
+    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...92e55c5e134ba92446d6b23cdfe82e61d70acebb

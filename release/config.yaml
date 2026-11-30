@@ -14,7 +14,7 @@ trust:
 compatibility:
   stableUpgrade: supported
   upgradesFromAlphaRevisions:
-  - 85df0210e7823b36edf383717b0071d078011e9b
+  - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
   downgrade: unsupported
   recovery: component-native-restore
 packages:
@@ -299,7 +299,7 @@ exceptions:
     before dropping back to UID 1000.
 provenance:
   previousTag: v0.3.43
-  includedThrough: 85df0210e7823b36edf383717b0071d078011e9b
+  includedThrough: 92e55c5e134ba92446d6b23cdfe82e61d70acebb
   commits:
   - cbb6a6ba23a7a763a5035a9c9865089b5e04ac67
   - a9c4b932eef66df6ef1695312fa1b1f872e49220
@@ -337,4 +337,7 @@ provenance:
   - 78c3ccd67b0d886e9a43cca0856373d95b3ea25c
   - 1b1745baedd4957b919cd33160d11d015af3ee99
   - 85df0210e7823b36edf383717b0071d078011e9b
-  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...85df0210e7823b36edf383717b0071d078011e9b
+  - 4f3e03d60dfe057015d28a45e348920df3e59cb9
+  - 21163b91284d4f781f135548f8539ba855e64ff3
+  - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
+  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...92e55c5e134ba92446d6b23cdfe82e61d70acebb
