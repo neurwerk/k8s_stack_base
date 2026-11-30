@@ -9,6 +9,10 @@ upgrade path.
 
 ## [Unreleased]
 
+## [0.3.44] - 2026-11-30
+
+
+
 ## [0.3.43] - 2026-11-23
 
 - Adopt extProc 0.25.0 with official Docling schema negotiation and visible partial-extraction warnings, including when optional notices are disabled.

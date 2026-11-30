@@ -1,20 +1,21 @@
 apiVersion: platform.neurwerk.com/v1alpha1
 kind: PlatformRelease
 metadata:
-  name: v0.3.43
+  name: v0.3.44
 spec:
-  version: 0.3.43
-  releaseDate: '2026-11-23'
-  summary: Compatible Docling schema negotiation and mandatory partial-extraction warnings
+  version: 0.3.44
+  releaseDate: '2026-11-30'
+  summary: DocumentDB 1.2, on-demand PostgreSQL backups, Studio OAuth apps and nested directory membership
   trust:
     signerIdentity: platform-release
     algorithm: ssh-ed25519
     fingerprint: SHA256:+rDcofrsfRE3ElJJxnUVoB3gmoEzZJUrisDqLZMHimw
   compatibility:
     stableUpgrade: supported
-    upgradesFromAlphaRevisions: []
+    upgradesFromAlphaRevisions:
+    - 85df0210e7823b36edf383717b0071d078011e9b
     downgrade: unsupported
-    recovery: forward-fix
+    recovery: component-native-restore
   packages:
     default:
     - releases/namespaces
@@ -1122,8 +1123,43 @@ spec:
       node: 24.20.0
       lua: 5.4.9
   provenance:
-    previousTag: v0.3.42
-    includedThrough: 170794671ed7f10c5221a12d4c34ccd6fb806ffd
+    previousTag: v0.3.43
+    includedThrough: 85df0210e7823b36edf383717b0071d078011e9b
     commits:
-    - 170794671ed7f10c5221a12d4c34ccd6fb806ffd
-    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.42...170794671ed7f10c5221a12d4c34ccd6fb806ffd
+    - cbb6a6ba23a7a763a5035a9c9865089b5e04ac67
+    - a9c4b932eef66df6ef1695312fa1b1f872e49220
+    - f13538c69f65fba6d26d55fb4dc054cd9cd000c2
+    - 57a19299355240c3907810e3bfb26ef534fe5ca5
+    - d3c85aa72d246b9c7091dd836cbe45419ba0d0df
+    - 7f2ba972534d2807e692323df0173ffd2e15f763
+    - 1f340f3ffb151f0e1526a1bb65d6dcaaaee4353a
+    - 451cb014b66ca2fe649d86690cf286cf877bc471
+    - eb8202eaa01d5862bc95f9e31816ca148fedac60
+    - 4ada2096533c3213066781a36076eae36f9604a1
+    - 0cd7c436847750e45e5c6a2aa89aaf1490df0c94
+    - 19ae753c1e561f18e62d5d8f843b4716246d0ad2
+    - b9d8d27db3686f0e55e409afafbd5eb081c18474
+    - 5853106ab9be175b50a339bcee0ccc3abe2e2c10
+    - a4a1be89b484226197451d787adb5d49bc69fdc5
+    - 9228ee339ef5b4fb013a028cee4d891cff75ea3d
+    - 686438c385738668e6188649cdbc0913503211f1
+    - addca4505856babc29cc9623a8901487882348ab
+    - 516955751df345fd270c1562e744939e9f19342a
+    - 2410d5e0f5ff5c298ff6d27a4a2b4cab453d8bb1
+    - 4dbd38cfbbeb3f21bef9a350c04fd39ea1e9c196
+    - adcd93a8adddd4236642311162f5da0b64d7be7d
+    - 5f1882b789cefa6f7ff5e77295990276b06d97b9
+    - 587fdaab062d6090972a14bcf6ebd65e933bba66
+    - 21e669bc1863308aa9a834529d15bd7e2fbbfd94
+    - a547a3da3581c1d84f228ea7c8611375b25509ea
+    - 872cbaf70b9bf107c9b72d4cd4ac5ef24a84243e
+    - 018f9b765b6dfdc33710c87ec998576a9adb4870
+    - 738c73146d985cd87d2f7c5d007149b251836b61
+    - 874ca709172ad936be8427470d31b66d78d02794
+    - 5c19fd4f17a083ab3a00130882a619b16bec71f6
+    - 22826485cebf96c35463eb3a738e6933791b993f
+    - 4338f0e33f94be464639be6a64c8181b38a124e3
+    - 78c3ccd67b0d886e9a43cca0856373d95b3ea25c
+    - 1b1745baedd4957b919cd33160d11d015af3ee99
+    - 85df0210e7823b36edf383717b0071d078011e9b
+    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...85df0210e7823b36edf383717b0071d078011e9b
