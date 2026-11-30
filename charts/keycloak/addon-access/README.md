@@ -8,7 +8,7 @@ with `<key>-` and groups with `/access/neurwerk-<key>-`. Product keys must be
 unique across selected addons. The chart cannot inspect other releases: review
 their ownership lists and coordinate disjoint role and group identities.
 
-Example non-secret values for the existing Forgejo identities:
+Example non-secret values for a product named `sample`:
 
 ```yaml
 authKeycloak:
@@ -17,16 +17,16 @@ k8sTools:
   image: ghcr.io/neurwerk/k8s-stack-tooling:0.11.2@sha256:754eada6dba835ec2c5466cc11f62ff3e2920a133798ce28809cf7407a66689f
 addonAccess:
   enabled: true
-  name: forgejo
-  realmRoles: [forgejo-user, forgejo-admin]
+  name: sample
+  realmRoles: [sample-user, sample-admin]
   realmRoleComposites:
-    forgejo-admin: [forgejo-user]
+    sample-admin: [sample-user]
   accessGroups:
-    /access/neurwerk-forgejo-users:
-      realmRoles: [forgejo-user]
-    /access/neurwerk-forgejo-admins:
-      realmRoles: [forgejo-admin]
-  platformAdminRole: forgejo-admin
+    /access/neurwerk-sample-users:
+      realmRoles: [sample-user]
+    /access/neurwerk-sample-admins:
+      realmRoles: [sample-admin]
+  platformAdminRole: sample-admin
   platformAdminGrant: true
 ```
 
