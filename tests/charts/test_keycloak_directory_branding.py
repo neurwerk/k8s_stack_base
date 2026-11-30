@@ -223,6 +223,28 @@ class KeycloakDirectoryTests(unittest.TestCase):
                     },
                 )
 
+    def test_nested_members_require_capable_runtime_even_for_explicit_false(self):
+        for chart in ("server", "realm-config/active-directory"):
+            for flag, tag, valid in (
+                (False, "0.21.0", False), (True, "0.21.0", False),
+                ("false", "0.22.0", False), (True, "0.22.0", True),
+            ):
+                mappings = [MAPPING, {
+                    "sourceName": "TEAM", "targetParent": "/access/neurwerk-mcp-default-users",
+                    "includeNestedMembers": flag,
+                }]
+                values = {
+                    "authKeycloak": {"activeDirectory": {**MAPPED, "groupMappings": mappings}},
+                    "k8sTools": {"image": "ghcr.io/neurwerk/k8s-stack-tooling:" + tag},
+                }
+                result = render(f"keycloak/{chart}", values, check=False)
+                self.assertEqual(result.returncode == 0, valid, result.stderr)
+                if not valid:
+                    self.assertIn("includeNestedMembers", result.stderr)
+                elif chart != "server":
+                    raw = env_value(result, "KC_ACTIVE_DIRECTORY_GROUP_MAPPINGS")
+                    self.assertEqual(json.loads(raw), mappings)
+
     def test_directory_import_requires_a_capable_runtime_and_typed_settings(self):
         chart = "keycloak/realm-config/active-directory"
         for access in (AD, MAPPED):

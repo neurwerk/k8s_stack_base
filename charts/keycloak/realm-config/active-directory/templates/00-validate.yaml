@@ -38,6 +38,7 @@
   {{- if eq (empty $ad.groupNames) (empty $ad.groupMappings) -}}
     {{- fail "authKeycloak.activeDirectory requires exactly one non-empty list: groupNames or groupMappings" -}}
   {{- end -}}
+  {{- $version := "" -}}
   {{- if or $ad.groupMappings $ldap $ad.directoryGroups.enabled -}}
     {{- /* Staged contract: never let published older Tooling silently ignore new settings. */ -}}
     {{- $image := .Values.k8sTools.image -}}
@@ -49,7 +50,7 @@
     {{- if not (regexMatch "^ghcr\\.io/neurwerk/k8s-stack-tooling:(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)(@sha256:[0-9a-f]{64})?$" $image) -}}
       {{- fail $imageError -}}
     {{- end -}}
-    {{- $version := trimPrefix "ghcr.io/neurwerk/k8s-stack-tooling:" (first (splitList "@" $image)) -}}
+    {{- $version = trimPrefix "ghcr.io/neurwerk/k8s-stack-tooling:" (first (splitList "@" $image)) -}}
     {{- if not (semverCompare $minimum $version) -}}
       {{- fail $imageError -}}
     {{- end -}}
@@ -79,8 +80,12 @@
     {{- if not (kindIs "map" $mapping) -}}
       {{- fail "authKeycloak.activeDirectory.groupMappings entries must contain only sourceName and targetParent" -}}
     {{- end -}}
-    {{- if or (ne (len $mapping) 2) (not (hasKey $mapping "sourceName")) (not (hasKey $mapping "targetParent")) -}}
-      {{- fail "authKeycloak.activeDirectory.groupMappings entries must contain only sourceName and targetParent" -}}
+    {{- if or (omit $mapping "sourceName" "targetParent" "includeNestedMembers") (not (hasKey $mapping "sourceName")) (not (hasKey $mapping "targetParent")) -}}
+      {{- fail "groupMappings entries must contain only sourceName and targetParent plus optional includeNestedMembers" -}}
+    {{- end -}}
+    {{- if hasKey $mapping "includeNestedMembers" -}}
+      {{- if not (kindIs "bool" $mapping.includeNestedMembers) }}{{ fail "includeNestedMembers must be a boolean" }}{{ end -}}
+      {{- if not (semverCompare ">=0.22.0" $version) }}{{ fail "includeNestedMembers requires k8sTools.image >=0.22.0" }}{{ end -}}
     {{- end -}}
     {{- $source := $mapping.sourceName -}}
     {{- if not (kindIs "string" $source) -}}
