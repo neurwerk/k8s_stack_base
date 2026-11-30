@@ -16,7 +16,7 @@ frontendStudio:
   api:
     contextforge:
       enabled: false
-  webImage: "ghcr.io/neurwerk/k8s-stack-studio-web:0.28.0@sha256:92ff6a12e8bd64aac1ade067d0033a504feda27687328fcc0fb05774f7d0666d"
+  webImage: "ghcr.io/neurwerk/k8s-stack-studio-web:0.28.1@sha256:623dee4111bf6cad22c6902ece572d4a457a3b0a0c3e53541d59df84b671f43d"
   studio:
     hostname: ""          # set in client_*/config/client.yaml
     replicas: 1
