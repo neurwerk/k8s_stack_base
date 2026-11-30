@@ -1,7 +1,7 @@
 contextforge:
   # Base installs the service by default; MCP providers remain unselected.
   enabled: true
-  image: ghcr.io/ibm/mcp-context-forge:v1.1.1@sha256:16c7a8985c1a3528ba49fcab32951e06c9a41a171fc5c41d24b085283c4556a5
+  image: ghcr.io/ibm/mcp-context-forge:v1.1.2@sha256:63eaf2348f4008ba5427dd2e52da7321dcfb4f89b97ddbfef111deb8f6e41ef2
 
   # Configuration and External Secrets delivery must finish before installation.
   existingConfigMap: contextforge-runtime
@@ -67,6 +67,7 @@ contextforge:
 mcp-servers:
   studioSetup:
     enabled: false
+    oauthAppsEnabled: false
   upstreamWorkloads: []
   catalog:
     presets: {}

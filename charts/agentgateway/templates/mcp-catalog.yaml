@@ -45,6 +45,10 @@
 {{- $_ := set $registration "content_trace" $server.contentTracingEnabled -}}
 {{- $_ := set $registration "studio_managed" true -}}
 {{- $_ := set $registration "credential" $server.credential -}}
+{{- if and (index $.Values "mcp-servers").studioSetup.oauthAppsEnabled $registration.oauth -}}
+{{- $binding := list $native.serverId $server.name $registration.upstream_url (omit $registration.oauth "client_id") -}}
+{{- $_ := set $registration "oauth_app_binding" ($binding | toJson | sha256sum) -}}
+{{- end -}}
 {{- if $connection.native_url -}}
 {{- $_ := set $registration "upstream_url" $connection.native_url -}}
 {{- end -}}
@@ -58,6 +62,7 @@ metadata:
   namespace: infra-agentgateway
 data:
   studioSetup: {{ (index .Values "mcp-servers").studioSetup.enabled | quote }}
+  studioOAuthApps: {{ (index .Values "mcp-servers").studioSetup.oauthAppsEnabled | default false | quote }}
   catalogHash: {{ (index .Values "mcp-servers").catalog | toJson | sha256sum | quote }}
   # Backend-only operator artifacts. Rendering does not reconcile or enable MCP.
   catalog.json: {{ $servers | toJson | quote }}

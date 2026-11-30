@@ -44,6 +44,7 @@ CLUSTER_RESOURCES = [
 ]
 ADDON_SOURCE_RESOURCE = "addon-source.yaml"
 ADDON_SELECTION_RESOURCE = "addon-selection.yaml"
+ADDON_SELECTION_JSON = "addon-selection.json"
 PRODUCT_ADDON_SOURCE = re.compile(r"^addon-[a-z][a-z0-9-]*-source\.yaml$")
 ADDON_GIT_URL = re.compile(r"^(?:ssh://git@github\.com|https://github\.com)/neurwerk/[a-zA-Z0-9_-]+\.git$")
 DNS_LABEL = re.compile(r"^[a-z][a-z0-9-]{0,62}$")
@@ -228,14 +229,15 @@ def parse_kustomization(
         document = yaml.safe_load(content)
     except (ValueError, RecursionError, yaml.YAMLError) as error:
         raise CompatibilityError(f"cannot parse {origin}; details withheld") from error
-    if not isinstance(document, dict) or set(document) != {"apiVersion", "kind", "resources"}:
+    if not isinstance(document, dict):
         raise CompatibilityError(f"{origin} must remain transform-free with the canonical resources")
-    entries = document["resources"]
+    entries = document.get("resources")
     if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
         raise CompatibilityError(f"{origin} must remain transform-free with the canonical resources")
     addons: list[str] = []
     expected = resources.copy()
-    if allow_addon_source and ADDON_SELECTION_RESOURCE in entries:
+    generated = allow_addon_source and "configMapGenerator" in document
+    if allow_addon_source and not generated and ADDON_SELECTION_RESOURCE in entries:
         expected.insert(expected.index("namespaces.yaml"), ADDON_SELECTION_RESOURCE)
     if allow_addon_source:
         start = expected.index("platform-source.yaml") + 1
@@ -252,11 +254,19 @@ def parse_kustomization(
                 f"{origin} must remain transform-free with the canonical resources"
             )
         expected[start:start] = addons
-    if document != {
+    expected_document = {
         "apiVersion": "kustomize.config.k8s.io/v1beta1",
         "kind": "Kustomization",
         "resources": expected,
-    }:
+    }
+    if generated:
+        expected_document["configMapGenerator"] = [{
+            "name": "addon-selection",
+            "namespace": "flux-system",
+            "files": [f"selection.json={ADDON_SELECTION_JSON}"],
+            "options": {"disableNameSuffixHash": True},
+        }]
+    if document != expected_document:
         raise CompatibilityError(
             f"{origin} must remain transform-free with the canonical resources"
         )
@@ -286,14 +296,22 @@ def parse_addon_selection(content: str) -> None:
             or not 0 < len(text.encode("utf-8")) <= MAX_REVISION_FILE_BYTES
         ):
             raise CompatibilityError(message)
-        payload = json.loads(text)
-        if (
-            not isinstance(payload, dict)
-            or payload.get("apiVersion") != "addons.neurwerk.com/v1alpha2"
-        ):
-            raise CompatibilityError(message)
+        parse_selection_json(text)
     except (ValueError, TypeError, RecursionError, yaml.YAMLError) as error:
         raise CompatibilityError(message) from error
+
+
+def parse_selection_json(text: str) -> None:
+    try:
+        payload = json.loads(text)
+    except (ValueError, RecursionError) as error:
+        raise CompatibilityError("invalid add-on selection JSON") from error
+    if (
+        len(text.encode("utf-8")) > MAX_REVISION_FILE_BYTES
+        or not isinstance(payload, dict)
+        or payload.get("apiVersion") != "addons.neurwerk.com/v1alpha2"
+    ):
+        raise CompatibilityError("invalid add-on selection JSON")
 
 
 def parse_product_addon_source(content: str, *, origin: str) -> tuple[str, str | None]:
@@ -398,13 +416,14 @@ def read_control_plane_contract(
             allow_addon_source=path == CLUSTER_KUSTOMIZATION_PATH,
         )
         addons.extend(selected)
-        if (
-            path == CLUSTER_KUSTOMIZATION_PATH
-            and ADDON_SELECTION_RESOURCE in yaml.safe_load(content)["resources"]
-        ):
-            parse_addon_selection(
-                revision_reader(root, revision, path.parent / ADDON_SELECTION_RESOURCE)
-            )
+        if path == CLUSTER_KUSTOMIZATION_PATH:
+            composition = yaml.safe_load(content)
+            if "configMapGenerator" in composition:
+                parse_selection_json(revision_reader(root, revision, path.parent / ADDON_SELECTION_JSON))
+            elif ADDON_SELECTION_RESOURCE in composition["resources"]:
+                parse_addon_selection(
+                    revision_reader(root, revision, path.parent / ADDON_SELECTION_RESOURCE)
+                )
     seen_names = {"flux-system", "k8s-stack"}
     seen_secrets = {"flux-system", "k8s-stack-release-trust", "k8s-stack-alpha-trust"}
     for filename in addons:

@@ -62,7 +62,7 @@
 {{- end -}}
 {{- if $server.contextforge -}}
 {{- if not (kindIs "map" $server.registration) -}}{{- fail "native MCP catalog entries require non-secret registration metadata" -}}{{- end -}}
-{{- $_ := include "infra-agentgateway.validateMcpRegistration" $server -}}
+{{- $_ := include "infra-agentgateway.validateMcpRegistration" (merge (dict "studioOAuthApps" ($mcp.studioSetup.oauthAppsEnabled | default false)) $server) -}}
 {{- $_ := include "infra-agentgateway.validateMcpChecks" $server -}}
 {{- $credential := $server.credential | default dict -}}
 {{- if $credential -}}
@@ -139,7 +139,7 @@
 {{- $url := get $oauth $field -}}
 {{- if or (not (kindIs "string" $url)) (not (regexMatch `^https://[a-zA-Z0-9.-]+(:[0-9]+)?(/[a-zA-Z0-9_./-]*)?$` (toString $url))) (regexMatch `(^|/)\.\.?(/|$)` (toString $url)) -}}{{- fail "MCP oauth endpoints must be approved HTTPS URLs without credentials, query or fragment" -}}{{- end -}}
 {{- end -}}
-{{- if or (not (kindIs "string" $oauth.client_id)) (empty $oauth.client_id) -}}{{- fail "MCP oauth requires a nonempty client_id" -}}{{- end -}}
+{{- if or (not (kindIs "string" $oauth.client_id)) (and (not $.studioOAuthApps) (empty $oauth.client_id)) -}}{{- fail "MCP oauth requires a nonempty client_id unless managed in Studio" -}}{{- end -}}
 {{- if ne $oauth.pkce true -}}{{- fail "MCP oauth requires pkce:true" -}}{{- end -}}
 {{- if not (kindIs "slice" $oauth.scopes) -}}{{- fail "MCP oauth scopes must be a list" -}}{{- end -}}
 {{- range $scope := $oauth.scopes -}}{{- if or (not (kindIs "string" $scope)) (empty $scope) -}}{{- fail "MCP oauth scopes must be nonempty strings" -}}{{- end -}}{{- end -}}

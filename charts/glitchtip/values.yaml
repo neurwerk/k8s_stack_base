@@ -107,16 +107,6 @@ glitchtip:
           group_by: [json.jwt.sub, json.http.path, json.http.method, json.route, json.http.host, json.reason, json.error]
           title: 'MCP {json.http.path}: authorization rejected (403)'
           explanation: Repeated authorization failures for the same caller and destination; all semantic diagnostics remain part of the signature.
-        - id: librechat-mcp-authentication
-          match:
-            service: [librechat]
-            failure_type: [application_error]
-            json.code: [MCP_AUTHENTICATION_REJECTED]
-            json.statusCode: [403]
-          group_by: [json.serverName, json.userId, json.request_method, json.request_path, json.code, json.statusCode, json.message, json.stack]
-          drop_fields: [timestamp, requestId, request_id]
-          title: 'LibreChat MCP {json.serverName}: authentication rejected ({json.statusCode})'
-          explanation: Repeated explicit destination failures for the same caller; targetless retry messages retain exact grouping.
       products: []
       overrides: []
     # HTTPS origin; empty uses frontendStudio.studio.hostname when configured.

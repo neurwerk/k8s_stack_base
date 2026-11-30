@@ -103,6 +103,10 @@
     "mcp-servers": {
       "type": "object", "not": {"required": ["servers"]},
       "properties": {
+        "studioSetup": {
+          "type": "object",
+          "properties": {"oauthAppsEnabled": {"type": "boolean"}}
+        },
         "catalog": {
           "type": "object",
           "properties": {

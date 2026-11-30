@@ -3,6 +3,7 @@
 import json
 import logging
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 import secrets
@@ -19,7 +20,8 @@ from registrations import SetupError, reconcile, require
 
 MARKER = "neurwerk-contextforge/setup-v1"
 INVOKE = ["gateways.read", "servers.read", "servers.use", "tools.execute", "tools.read"]
-PROVISION = ["admin.user_management", "teams.manage_members", "teams.read"]
+PROVISION = ["teams.manage_members", "teams.read"]
+ACCOUNT_ROLE = "contextforge-studio-account-management"
 PUBLISH = ["gateways.read", "servers.create", "servers.read", "servers.update", "tools.read"]
 
 
@@ -83,6 +85,7 @@ def role(api, db, name, scope, permissions, admin, previous=None, description=MA
                    "is_system_role": False}, "Conflicting setup role; refusing to overwrite")
     # Role permissions are chart-owned. Reconcile only after proving ownership.
     if sorted(result["permissions"]) != permissions:
+        require(name != ACCOUNT_ROLE, "Conflicting account management role permissions")
         api.request("PUT", "/rbac/roles/" + result["id"], {"permissions": permissions})
         result = api.request("GET", "/rbac/roles/" + result["id"])
     require(sorted(result["permissions"]) == permissions, "Conflicting setup role permissions")
@@ -122,6 +125,7 @@ def accounts(api, db, config, admin, previous):
     user = api.request("GET", path, allow=(404,))
     created = user is None
     if created:
+        require(not previous.get("service_account_email"), "Previously published Studio service account disappeared")
         user = api.request("POST", user_path.rstrip("/"), {
             "email": service, "full_name": MARKER, "password": "Aa1!" + secrets.token_urlsafe(48),
             "is_admin": False, "is_active": False, "password_change_required": False,
@@ -129,7 +133,14 @@ def accounts(api, db, config, admin, previous):
     exact(user, {"email": service, "full_name": MARKER, "is_admin": False,
                  "email_verified": True, "is_active": not created},
           "Conflicting or inactive Studio service account; operator repair required")
-    expected = {(global_id, "global", None), (owner_id, "team", team_id)}
+    account_id = role(api, db, ACCOUNT_ROLE, "global", ["admin.user_management"], admin,
+                      previous.get("account_role_id"), description=MARKER + "/account-management")
+    require(not db.rows("SELECT id FROM user_roles WHERE role_id = %(role)s AND user_email <> %(email)s",
+                        role=account_id, email=service)
+            and not db.rows("SELECT id FROM roles WHERE inherits_from = %(role)s", role=account_id),
+            "Account management role must be exclusive to the Studio service identity")
+    account_grant = (account_id, "global", None)
+    expected = {(global_id, "global", None), (owner_id, "team", team_id), account_grant}
 
     def assignments():
         rows = db.rows("SELECT role_id, scope, scope_id, is_active, expires_at FROM user_roles "
@@ -140,27 +151,31 @@ def accounts(api, db, config, admin, previous):
         require(len(actual) == len(rows) and actual <= expected, "Unexpected Studio service grants")
         return actual
 
-    found = assignments()
-    members = db.rows("SELECT team_id, role, is_active FROM email_team_members "
-                      "WHERE user_email = %(email)s", email=service)
     if created:
-        require(not members, "New Studio service account already has membership")
+        assignments()
+        require(not db.rows("SELECT team_id FROM email_team_members WHERE user_email = %(email)s", email=service),
+                "New Studio service account already has membership")
         api.request("POST", f"/teams/{team_id}/members", {"email": service, "role": "owner"})
-        for rid, scope, scope_id in expected - assignments():
-            api.request("POST", f"/rbac/users/{quote(service, safe='')}/roles",
-                        {"role_id": rid, "scope": scope, "scope_id": scope_id})
-    else:
-        require(found == expected, "Missing Studio service grant; refusing to restore access")
     members = db.rows("SELECT team_id, role, is_active FROM email_team_members "
                       "WHERE user_email = %(email)s", email=service)
     require(members == [{"team_id": team_id, "role": "owner", "is_active": True}],
             "Conflicting Studio service membership")
+    missing = expected - assignments()
+    if missing and not created:
+        # Only a previously verified installation may gain the new service-only grant.
+        exact(previous, {"service_account_email": service, "owner_role_id": owner_id,
+                         "global_role_id": global_id, "team_id": team_id, "account_role_id": None},
+              "Missing Studio service grant; refusing to restore access")
+        require(missing == {account_grant}, "Missing Studio service grant; refusing to restore access")
+    for rid, scope, scope_id in missing:
+        api.request("POST", f"/rbac/users/{quote(service, safe='')}/roles",
+                    {"role_id": rid, "scope": scope, "scope_id": scope_id})
     require(assignments() == expected, "Studio service grants not confirmed")
     if created:
         exact(api.request("PATCH", path, {"is_active": True}), {"is_active": True},
               "Studio service activation not confirmed")
     return {"team_id": team_id, "global_role_id": global_id, "team_role_id": team_role_id,
-            "owner_role_id": owner_id, "service_account_email": service}
+            "owner_role_id": owner_id, "account_role_id": account_id, "service_account_email": service}
 
 
 def admin_discovery_role(api, db, config, admin, previous):
@@ -183,6 +198,8 @@ def installed_projection(studio, results):
     for result in results:
         require(result["id"] in by_id, "Studio and registration projections disagree")
         entry = dict(by_id[result["id"]], gateway_id="", tool_names={})
+        if "oauth_app" in entry:
+            entry["oauth_app"]["applied"] = result["state"] != "error"
         if result["state"] != "error":
             require(entry["server_id"] == result["server_id"], "Server projection conflict")
             entry["gateway_id"] = result["gateway_id"]
@@ -207,6 +224,9 @@ def main():
     kube = API("https://kubernetes.default.svc", {"Authorization": "Bearer " + (sa / "token").read_text()},
                str(sa / "ca.crt"))
     source_path = "/api/v1/namespaces/infra-agentgateway/configmaps/infra-agentgateway-mcp-catalog"
+    db = Database()
+    # Serialize hook and periodic runs before reading desired and applied state.
+    db.rows("SELECT pg_advisory_lock(hashtext('contextforge-studio-setup'))")
     source = kube.request("GET", source_path)
     require(source["data"]["catalogHash"] == config["catalogHash"], "Waiting for the matching chart catalog")
     target = "/api/v1/namespaces/frontend-studio/configmaps/contextforge-setup"
@@ -224,7 +244,39 @@ def main():
     require(isinstance(registrations, list) and len(registrations) <= 200,
             "Catalog must contain at most 200 native registrations")
     previous_mappings = {r["id"]: r for r in json.loads(output.get("data", {}).get("mappings.json", "[]"))}
-    db = Database()
+    records = {}
+    if source["data"].get("studioOAuthApps") == "true":
+        directory = Path("/studio-oauth-apps")
+        for spec in registrations:
+            if not spec.get("oauth"):
+                continue
+            identity = spec["id"]
+            require(re.fullmatch(r"[a-z0-9][a-z0-9-]{0,47}", identity), "Invalid integration ID")
+            file = directory / identity
+            if not file.exists():
+                require(not previous_mappings.get(identity, {}).get("oauth_revision"),
+                        "Missing applied OAuth app record")
+                continue
+            row = json.loads(file.read_text())
+            require(isinstance(row, dict) and set(row) == {"clientId", "clientSecret", "revision", "binding"}
+                    and row["binding"] == spec["oauth_app_binding"]
+                    and isinstance(row["clientId"], str) and len(row["clientId"]) <= 1024
+                    and isinstance(row["clientSecret"], str) and len(row["clientSecret"]) <= 16384
+                    and not any(ord(c) < 32 or ord(c) == 127 for c in row["clientId"] + row["clientSecret"])
+                    and type(row["revision"]) is int and row["revision"] >= 0,
+                    "Invalid OAuth app record")
+            records[identity] = row
+            entry = next(e for e in studio if e["id"] == identity)
+            entry["oauth_app"] = {
+                "client_id": row["clientId"], "requires_secret": "client_secret_ref" in spec["oauth"],
+                "redirect_uri": spec["oauth"]["redirect_uri"], "revision": row["revision"],
+            }
+    if os.environ.get("OAUTH_APP_CHANGES_ONLY") == "true":
+        prior = {i["id"]: i for i in json.loads(output["data"].get("studio.json", "[]"))}
+        if all(prior.get(k, {}).get("oauth_app", {}).get("revision") == v["revision"]
+               and previous_mappings.get(k, {}).get("oauth_revision") == v["revision"]
+               for k, v in records.items()):
+            return
     require(not db.rows("SELECT ur.role_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id "
                         "WHERE r.description LIKE %(marker)s", marker=MARKER + "/operator/%"),
             "Legacy operator grants remain; explicit access retirement required before setup")
@@ -241,7 +293,7 @@ def main():
     service_api = API(config["origin"], {"x-contextforge-account-email": config["serviceAccountEmail"]},
                       "/trust/ca.crt", api.deadline)
     results = reconcile(api, registrations, ids["team_id"], admin, previous_mappings,
-                        studio=(service_api, config["serviceAccountEmail"]))
+                        studio=(service_api, config["serviceAccountEmail"]), oauth_records=records)
     ids["setup_mode"] = "studio-v1"
     studio, mappings, statuses = installed_projection(studio, results)
     # Do not publish results for a catalog changed while this Job was running.
