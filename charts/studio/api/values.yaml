@@ -21,14 +21,14 @@ frontendStudio:
   usage:
     # Enable with the coordinated Studio release and provisioned reporting roles.
     enabled: false
-    collectorImage: "ghcr.io/neurwerk/k8s-stack-studio-collector:0.28.1@sha256:6eb27e298f274751fd86ccf0e87939404b3458c0e8af88e3e3deeb23bdb38c98"
+    collectorImage: "ghcr.io/neurwerk/k8s-stack-studio-collector:0.28.2@sha256:c15d9e9153f85df127ce932524aecdf17488b0b1bb9f09ccad153e9dbe915912"
     # Client products/studio/mcp-pricing.yaml supplies this dated catalogue.
     mcpPricing:
       accounts: []
     resources:
       requests: {cpu: 100m, memory: 128Mi}
       limits: {cpu: "1", memory: 512Mi}
-  apiImage: "ghcr.io/neurwerk/k8s-stack-studio-api:0.28.1@sha256:46b904e02a1ebb6ba6191d6bfceda8e8a2f41e44bb9e3505505e660ebf327e17"
+  apiImage: "ghcr.io/neurwerk/k8s-stack-studio-api:0.28.2@sha256:d9679dfa434cd20858d5040a36b29ef49f1c5d4bb8a009106fea49551dc6bb3d"
   api:
     replicas: 1
     # Python and Uvicorn application logs; warnings and errors remain visible.
