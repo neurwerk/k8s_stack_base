@@ -1,6 +1,6 @@
 version: 0.3.44
-releaseDate: '2026-11-30'
-summary: DocumentDB 1.2, on-demand PostgreSQL backups, Studio OAuth apps and nested directory membership
+releaseDate: '2026-12-01'
+summary: Studio 0.28.2, Asana MCP OAuth audience fix, DocumentDB 1.2 and on-demand PostgreSQL backups
 helmOutputs:
   releases/keycloak/server.yaml:
   - kind: Secret
@@ -14,7 +14,7 @@ trust:
 compatibility:
   stableUpgrade: supported
   upgradesFromAlphaRevisions:
-  - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
+  - 4623e2fe157225651aef473e9ab1ede34ed38327
   downgrade: unsupported
   recovery: component-native-restore
 packages:
@@ -299,7 +299,7 @@ exceptions:
     before dropping back to UID 1000.
 provenance:
   previousTag: v0.3.43
-  includedThrough: 92e55c5e134ba92446d6b23cdfe82e61d70acebb
+  includedThrough: 4623e2fe157225651aef473e9ab1ede34ed38327
   commits:
   - cbb6a6ba23a7a763a5035a9c9865089b5e04ac67
   - a9c4b932eef66df6ef1695312fa1b1f872e49220
@@ -340,4 +340,10 @@ provenance:
   - 4f3e03d60dfe057015d28a45e348920df3e59cb9
   - 21163b91284d4f781f135548f8539ba855e64ff3
   - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
-  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...92e55c5e134ba92446d6b23cdfe82e61d70acebb
+  - 70b48ee563fc9ce80906edb81abd65954deb3c5c
+  - 73adb50decf01a4f484d3d6cd10adef1d021c3a9
+  - 00c583bcfd24ae056f2d9a568f19c27f4203383e
+  - e02223bbb648b73ba3cd9aec91681412a0804090
+  - f8e97bedf1c132b96743107bd46209a248beaae9
+  - 4623e2fe157225651aef473e9ab1ede34ed38327
+  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...4623e2fe157225651aef473e9ab1ede34ed38327

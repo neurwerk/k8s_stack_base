@@ -4,8 +4,8 @@ metadata:
   name: v0.3.44
 spec:
   version: 0.3.44
-  releaseDate: '2026-11-30'
-  summary: DocumentDB 1.2, on-demand PostgreSQL backups, Studio OAuth apps and nested directory membership
+  releaseDate: '2026-12-01'
+  summary: Studio 0.28.2, Asana MCP OAuth audience fix, DocumentDB 1.2 and on-demand PostgreSQL backups
   trust:
     signerIdentity: platform-release
     algorithm: ssh-ed25519
@@ -13,7 +13,7 @@ spec:
   compatibility:
     stableUpgrade: supported
     upgradesFromAlphaRevisions:
-    - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
+    - 4623e2fe157225651aef473e9ab1ede34ed38327
     downgrade: unsupported
     recovery: component-native-restore
   packages:
@@ -301,7 +301,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.8.1
+      version: 5.8.2
       appVersion: 1.7.0
       dependencyLock:
         digest: sha256:08cd4895c0e3b08ec6974dea5acf5c62b8d1b417aa302f8f6103ad5014b04c87
@@ -359,7 +359,7 @@ spec:
       version: 1.0.0
     - path: charts/contextforge
       name: contextforge
-      version: 0.8.1
+      version: 0.8.2
       appVersion: 1.1.2
     - path: charts/contextforge/certificates
       name: contextforge-certificates
@@ -552,15 +552,15 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.4.0
-      appVersion: 0.28.0
+      version: 2.4.2
+      appVersion: 0.28.2
     - path: charts/studio/shared
       name: studio-shared
       version: 1.0.0
     - path: charts/studio/web
       name: studio
-      version: 1.1.0
-      appVersion: 0.28.0
+      version: 1.1.2
+      appVersion: 0.28.2
     - path: charts/tailscale/access
       name: tailscale-access
       version: 0.1.1
@@ -932,17 +932,17 @@ spec:
       origins:
       - charts/pii-engine-model-sync/values.yaml
       - charts/pii-engine/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.28.0@sha256:bbb3a2b045631235e93390e8f191c31e9a0a56e914917153d6186fa6c2620b71
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.28.2@sha256:d9679dfa434cd20858d5040a36b29ef49f1c5d4bb8a009106fea49551dc6bb3d
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.28.0@sha256:73ee707461cc6bb9b6606945a865e6ffd03fa57605b5671b528e69f72deccb80
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.28.2@sha256:c15d9e9153f85df127ce932524aecdf17488b0b1bb9f09ccad153e9dbe915912
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.28.0@sha256:92ff6a12e8bd64aac1ade067d0033a504feda27687328fcc0fb05774f7d0666d
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.28.2@sha256:74d8b58e4d7a22a4b78c34faa4f15e30bf17888041af7f28cb719cf3fd90312d
       pinned: true
       eligibility: included
       origins:
@@ -1124,7 +1124,7 @@ spec:
       lua: 5.4.9
   provenance:
     previousTag: v0.3.43
-    includedThrough: 92e55c5e134ba92446d6b23cdfe82e61d70acebb
+    includedThrough: 4623e2fe157225651aef473e9ab1ede34ed38327
     commits:
     - cbb6a6ba23a7a763a5035a9c9865089b5e04ac67
     - a9c4b932eef66df6ef1695312fa1b1f872e49220
@@ -1165,4 +1165,10 @@ spec:
     - 4f3e03d60dfe057015d28a45e348920df3e59cb9
     - 21163b91284d4f781f135548f8539ba855e64ff3
     - 92e55c5e134ba92446d6b23cdfe82e61d70acebb
-    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...92e55c5e134ba92446d6b23cdfe82e61d70acebb
+    - 70b48ee563fc9ce80906edb81abd65954deb3c5c
+    - 73adb50decf01a4f484d3d6cd10adef1d021c3a9
+    - 00c583bcfd24ae056f2d9a568f19c27f4203383e
+    - e02223bbb648b73ba3cd9aec91681412a0804090
+    - f8e97bedf1c132b96743107bd46209a248beaae9
+    - 4623e2fe157225651aef473e9ab1ede34ed38327
+    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.43...4623e2fe157225651aef473e9ab1ede34ed38327

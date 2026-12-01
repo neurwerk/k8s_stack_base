@@ -9,11 +9,12 @@ upgrade path.
 
 ## [Unreleased]
 
-## [0.3.44] - 2026-11-30
+## [0.3.44] - 2026-12-01
 
 - Upgrade the operations database to DocumentDB 1.2.0 on PostgreSQL 18. The first startup updates the existing extension catalogs. Back up the instance before adoption; see the [migration and recovery notes](release/migrations/v0.3.44.md).
 - Add optional on-demand physical backups for auth and operations PostgreSQL. Jobs publish a tar archive and checksum without a recipient certificate.
-- Add opt-in Studio 0.28.0 OAuth app setup, ContextForge 1.1.2 with scoped Studio provisioning, and per-group nested Active Directory membership using Tooling 0.22.0.
+- Pin the Studio API, web and collector images to 0.28.2, including MCP popup sign-in and discovery retry fixes. Add opt-in Studio OAuth app setup, ContextForge 1.1.2 with scoped Studio provisioning, and per-group nested Active Directory membership using Tooling 0.22.0.
+- Fix Asana MCP OAuth by validating the expected token audience without sending the `resource` parameter during authorization, token exchange or refresh. Existing app credentials are retained.
 - Allow MCP OAuth registrations to specify a same-origin `resource` when the provider requires a path in the token audience. Adding it to a verified Studio-managed registration preserves the existing app credentials.
 - Scope External Secrets token issuance to reader accounts and disable kube-state-metrics Secret collection by default. Support approved public-browser OIDC clients and keep the add-on OIDC chart in the compatible 0.2 series.
 - Update Brave Search MCP to 2.2.0 and Tailscale to 1.104.7. Accept standalone add-on selection JSON, move LibreChat reporting settings to the add-on, and pin the standalone `stack-setup` CLI to 0.8.14 where required.
