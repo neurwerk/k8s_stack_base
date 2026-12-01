@@ -15,7 +15,7 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 
-SHA256 = "1b2fc01a2de29ca113bbb6258b5cae7b1eb3c724071c09d687a449132f2f42f8"
+SHA256 = "9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e"
 HEADER = "x-agentgateway-auth-context"
 FIRST = b"data: first\n\n"
 LAST = b"data: last\n\n"
@@ -27,7 +27,7 @@ class StreamingTest(unittest.TestCase):
         supplied = os.environ.get("AGENTGATEWAY_BIN")
         self.assertTrue(
             supplied,
-            "SETUP: set AGENTGATEWAY_BIN to the verified official 1.7.0 Linux "
+            "SETUP: set AGENTGATEWAY_BIN to the verified official 1.8.0 Linux "
             "amd64 executable; see tests/live/agentgateway/README.md (no skip).",
         )
         binary = Path(supplied).resolve()

@@ -1,4 +1,12 @@
-# Agentgateway 1.7 upgrade
+# Agentgateway upgrades
+
+## From 1.7 to 1.8
+
+Use one maintenance window. Confirm the request-log database backup, then upgrade the separately owned `agentgateway-crds` Helm release to `1.8.0` before reconciling the controller and proxy. Keep the existing Gateway API bundle. Model serving is always enabled in 1.8.
+
+Check Gateway and route conditions, including backend references and Keycloak JWKS access. Verify the API and inspected proxy listeners, MCP routes, request-log writes and retained history before ending maintenance. The [1.8 release notes](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.0) describe changed policy response reasons and MCP metrics; review dashboards using those fields.
+
+## From 1.6 to 1.7
 
 Use this procedure when adopting a release whose [manifest](../../release/manifest.yaml) selects these components. Follow the shared [upgrade procedure](https://github.com/neurwerk/docs/blob/main/dev/operations/upgrades.md) for publication, adoption, backups, and reconciliation approval.
 

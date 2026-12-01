@@ -276,7 +276,7 @@ spec:
     version: 92.21.2
     source: oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack
   - name: agentgateway-crds
-    version: 1.7.0
+    version: 1.8.0
     source: oci://cr.agentgateway.dev/charts/agentgateway-crds
   - name: external-secrets-crds
     version: 2.9.0
@@ -301,17 +301,17 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.8.2
-      appVersion: 1.7.0
+      version: 5.9.0
+      appVersion: 1.8.0
       dependencyLock:
-        digest: sha256:08cd4895c0e3b08ec6974dea5acf5c62b8d1b417aa302f8f6103ad5014b04c87
+        digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
         dependencies:
         - name: agentgateway
           repository: oci://cr.agentgateway.dev/charts
-          version: 1.7.0
+          version: 1.8.0
         archives:
-        - path: charts/agentgateway/charts/agentgateway-1.7.0.tgz
-          sha256: 88d5226eb65af483bb49dbb3e14081e373cfa683b7bbf82a8609d01381cf8748
+        - path: charts/agentgateway/charts/agentgateway-1.8.0.tgz
+          sha256: ce55cbe21543f82a60699e5d3f30ae179ffd5a26bcc0d1d15098cd414a0d6c21
     - path: charts/agentgateway/inspection-pki
       name: agentgateway-inspection-pki
       version: 0.1.1
@@ -789,12 +789,12 @@ spec:
       name: trust-manager
       chart: ./charts/trust-manager
     images:
-    - reference: cr.agentgateway.dev/agentgateway:v1.7.0@sha256:60216aafb03d37f94e952ff3d51d2f630a65b10ecaebdc0a864882f92610c45b
+    - reference: cr.agentgateway.dev/agentgateway:v1.8.0@sha256:705a90611fced7546c14a15fcfbf36b705cf04fb37d1d2f0020c2b14896ceeb7
       pinned: true
       eligibility: included
       origins:
       - charts/agentgateway/values.yaml
-    - reference: cr.agentgateway.dev/controller:v1.7.0@sha256:87c1363bf0cbc7fdb375866e592294114c8763097d2d0c9fc45fcb1fe00a4ab8
+    - reference: cr.agentgateway.dev/controller:v1.8.0@sha256:6253ccd8d8cd6f5aa3eef119b801fa183137d0e434e77520c28fcb18d6673e99
       pinned: true
       eligibility: included
       origins:
