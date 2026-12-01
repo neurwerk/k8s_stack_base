@@ -1,14 +1,14 @@
 # Native gateway regressions
 
-Opt-in `unittest` fixtures for the official AgentGateway **1.7.0 Linux amd64** executable and Python 3.12+. Supply an absolute `AGENTGATEWAY_BIN` path outside the checkout; its parent directory must already exist. Download from the [official release](https://github.com/agentgateway/agentgateway/releases/tag/v1.7.0):
+Opt-in `unittest` fixtures for the official AgentGateway **1.8.0 Linux amd64** executable and Python 3.12+. Supply an absolute `AGENTGATEWAY_BIN` path outside the checkout; its parent directory must already exist. Download from the [official release](https://github.com/agentgateway/agentgateway/releases/tag/v1.8.0):
 
 ```bash
 export AGENTGATEWAY_BIN=/absolute/path/to/agentgateway-linux-amd64
 curl --fail --location --proto '=https' --tlsv1.2 \
-  https://github.com/agentgateway/agentgateway/releases/download/v1.7.0/agentgateway-linux-amd64 \
+  https://github.com/agentgateway/agentgateway/releases/download/v1.8.0/agentgateway-linux-amd64 \
   --output "$AGENTGATEWAY_BIN"
 printf '%s  %s\n' \
-  1b2fc01a2de29ca113bbb6258b5cae7b1eb3c724071c09d687a449132f2f42f8 \
+  9f10f53a1b376a67bdcd9cd7b0457d26efc6f0abd8cc108b8082baa696dd640e \
   "$AGENTGATEWAY_BIN" | sha256sum --check - && chmod 0755 "$AGENTGATEWAY_BIN"
 mise exec -- make streaming-acceptance
 ```
@@ -46,7 +46,7 @@ Neither side's transport receives a gateway-issued MCP session ID. The original
 four body/header and auth/skip cases remain unchanged in scope.
 
 **Fixture limit:** there is no extProc in this standalone test, real or mocked.
-It deliberately demonstrates that native 1.7.0 stateless initialization also
+It deliberately demonstrates that native 1.8.0 stateless initialization also
 accepts a caller-supplied `Mcp-Session-Id`; native stateless mode alone is not
 header rejection. The platform requires extProc to reject every incoming MCP
 session header with HTTP 404 and a fixed safe error. That processor implementation
@@ -57,7 +57,7 @@ Model conversation/session IDs are outside this MCP transport change.
 Passing this fixture does not establish image compatibility or deployment readiness.
 
 All requests and fixture servers use loopback, management listeners are disabled,
-and subprocesses/servers are disposable with bounded waits. AgentGateway 1.7.0
+and subprocesses/servers are disposable with bounded waits. AgentGateway 1.8.0
 itself binds its random data port to a wildcard address; the test authorization
 restricts sources to `127.0.0.1`. Run on a trusted workstation. No cluster, external
 requests, real credentials, or persistent data are used. This is not PII,

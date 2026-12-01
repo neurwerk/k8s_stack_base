@@ -1,4 +1,4 @@
-"""Opt-in raw-wire admission and full transformation chain on pinned native 1.7.0.
+"""Opt-in raw-wire admission and full transformation chain on pinned native 1.8.0.
 
 Synthetic Bridge and upstream only: no JWT verification, extProc or provider API.
 """
@@ -42,7 +42,7 @@ class AdmissionTest(unittest.TestCase):
         self.assertTrue(binary.is_file() and os.access(binary, os.X_OK), "SETUP: supply AGENTGATEWAY_BIN")
         self.assertEqual(hashlib.sha256(binary.read_bytes()).hexdigest(), SHA256)
         values = binding_values()
-        values["mcp-servers"] = {"enabled": True, "contextforgeRoutesEnabled": ["context7"],
+        values["mcp-servers"] = {"enabled": True, "studioSetup": {"enabled": True}, "contextforgeRoutesEnabled": ["context7"],
                                  "catalog": {"presets": {"context7": {"enabled": True}}}}
         values["authKeycloak"]["agentgatewayClientRoles"].append("mcp:context7:invoke")
         rendered = render("agentgateway", values)

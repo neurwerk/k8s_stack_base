@@ -37,7 +37,6 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- if gt (len $entries) 256 }}{{ fail "provider configuration supports at most 256 aggregate entries" }}{{ end -}}
 {{- if and $entries (not $.Values.guardrails.llmPolicyEngine.enabled) }}{{ fail "model bindings require guardrails.llmPolicyEngine.enabled" }}{{ end -}}
-{{- if not $.Values.agentgateway.agentgatewayModels.enabled }}{{ fail "aiGateway requires native AgentgatewayModel support" }}{{ end -}}
 {{- $ports := list (int $.Values.infraAgentgatewayWrapper.ports.service.http) 443 15000 15020 15021 -}}
 {{- range $port := list $cfg.apiPort $cfg.proxy.port -}}
 {{- if or (not (regexMatch `^[1-9][0-9]*$` (toJson $port))) (gt (int $port) 65535) (has (int $port) $ports) }}{{ fail "aiGateway ports must be distinct, nonreserved TCP ports" }}{{ end -}}
