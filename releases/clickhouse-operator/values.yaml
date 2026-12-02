@@ -1,0 +1,4 @@
+manager:
+  args:
+    - --leader-elect
+    - --disable-version-update-checks
