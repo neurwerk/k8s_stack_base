@@ -1,6 +1,7 @@
 {{- define "addon-oidc.validateAccess" -}}
 {{- $a := .Values.authentication -}}
 {{- $approval := .Values.clientApproval -}}
+{{- $approvedScope := include "addon-oidc.approvedGatewayScope" . | fromJsonArray -}}
 {{- if ne ($a.clientType | default "confidential") ($approval.clientType | default "confidential") }}{{ fail "clientApproval must explicitly approve the authentication clientType" }}{{ end -}}
 {{- if and (eq ($a.clientType | default "confidential") "public") (not (empty .Values.clientSecret.name)) }}{{ fail "public authentication must not supply clientSecret.name" }}{{ end -}}
 {{- $reserved := list "agentgateway" "studio" "keycloak-api-key-bridge" "account" "account-console" "admin-cli" "broker" "realm-management" "security-admin-console" -}}
@@ -10,7 +11,9 @@
 {{- if or (empty $a.redirectUris) (empty $a.webOrigins) (empty $a.realmRoles) }}{{ fail "authentication requires redirectUris, webOrigins and realmRoles" }}{{ end -}}
 {{- range $field := list "redirectUris" "webOrigins" "gatewayPermissions" -}}
 {{- range index $a $field -}}
-{{- if not (has . (index $approval $field)) }}{{ fail (printf "authentication %s require exact client approval" $field) }}{{ end -}}
+{{- $allowed := index $approval $field -}}
+{{- if eq $field "gatewayPermissions" }}{{ $allowed = $approvedScope }}{{ end -}}
+{{- if not (has . $allowed) }}{{ fail (printf "authentication %s require exact client approval" $field) }}{{ end -}}
 {{- end -}}
 {{- end -}}
 {{- range $a.realmRoles -}}
@@ -55,6 +58,42 @@
 {{- if eq .Values.authentication.mode "login+gateway" -}}
 {{- range .Values.authentication.gatewayPermissions -}}
 {{- $roles = append $roles . -}}
+{{- end -}}
+{{- end -}}
+{{- $roles = concat $roles (include "addon-oidc.derivedMcpScope" . | fromJsonArray) | uniq -}}
+{{- $roles | toJson -}}
+{{- end -}}
+
+{{- define "addon-oidc.approvedGatewayScope" -}}
+{{- concat .Values.clientApproval.gatewayPermissions (include "addon-oidc.derivedMcpScope" . | fromJsonArray) | uniq | toJson -}}
+{{- end -}}
+
+{{- define "addon-oidc.derivedMcpScope" -}}
+{{- $roles := list -}}
+{{- if .Values.clientApproval.mcpScopeFromApprovedBindings -}}
+{{- if ne .Values.authentication.mode "login+gateway" }}{{ fail "derived MCP scope requires login+gateway" }}{{ end -}}
+{{- $clients := (get .Values "aiGateway" | default dict).approvedOidcClients | default list -}}
+{{- if not (kindIs "slice" $clients) }}{{ fail "derived MCP scope requires approvedOidcClients list" }}{{ end -}}
+{{- $matches := list -}}
+{{- range $client := $clients -}}
+{{- if not (kindIs "map" $client) }}{{ fail "invalid approved OIDC client" }}{{ end -}}
+{{- if eq $client.clientId $.Values.clientApproval.clientId }}{{ $matches = append $matches $client }}{{ end -}}
+{{- end -}}
+{{- if ne (len $matches) 1 }}{{ fail "derived MCP scope requires exactly one approved OIDC client" }}{{ end -}}
+{{- $bindings := (first $matches).bindings -}}
+{{- if not (kindIs "slice" $bindings) }}{{ fail "derived MCP scope requires approved bindings list" }}{{ end -}}
+{{- range $binding := $bindings -}}
+{{- if not (kindIs "string" $binding) }}{{ fail "approved binding IDs must be strings" }}{{ end -}}
+{{- if hasPrefix "mcp-" $binding -}}
+{{- if not (regexMatch "^mcp-[a-z][a-z0-9-]*$" $binding) }}{{ fail "invalid approved MCP binding ID" }}{{ end -}}
+{{- $role := printf "mcp:%s:invoke" (trimPrefix "mcp-" $binding) -}}
+{{- if not (has $role ($.Values.authKeycloak.agentgatewayClientRoles | default list)) }}{{ fail "derived MCP role must be declared in authKeycloak.agentgatewayClientRoles" }}{{ end -}}
+{{- $roles = append $roles $role -}}
+{{- end -}}
+{{- end -}}
+{{- $roles = $roles | uniq | sortAlpha -}}
+{{- range concat .Values.authentication.gatewayPermissions .Values.clientApproval.gatewayPermissions -}}
+{{- if and (hasPrefix "mcp:" .) (not (has . $roles)) }}{{ fail "explicit MCP scope must match this client's approved bindings" }}{{ end -}}
 {{- end -}}
 {{- end -}}
 {{- $roles | toJson -}}
