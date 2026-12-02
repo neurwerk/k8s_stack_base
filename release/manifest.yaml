@@ -508,12 +508,12 @@ spec:
           sha256: d932c62d60743f2837c7b9a4248ef7719c3049fe11b2dd8d44bc6ede43641a0e
     - path: charts/pii-engine
       name: pii-engine
-      version: 1.2.3
-      appVersion: 0.17.0
+      version: 1.2.4
+      appVersion: 0.17.1
     - path: charts/pii-engine-model-sync
       name: pii-engine-model-sync
-      version: 1.0.19
-      appVersion: 0.17.0
+      version: 1.0.20
+      appVersion: 0.17.1
     - path: charts/postgres/addon
       name: infra-postgres-addon
       version: 0.1.3
@@ -926,7 +926,7 @@ spec:
       eligibility: included
       origins:
       - charts/opensearch/dashboards/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-pii-engine:0.17.0@sha256:56ebde11d9678d576fec62eb3325584b21bd2c8afea157bb139b6fc2d469a984
+    - reference: ghcr.io/neurwerk/k8s-stack-pii-engine:0.17.1@sha256:e9d296e8fba3ce3494e489c8edd04cc3179a6bb537a7e4aa03ad1e0557068faa
       pinned: true
       eligibility: included
       origins:
