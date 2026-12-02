@@ -34,6 +34,7 @@
       "type": "object", "additionalProperties": false,
       "required": ["clientId", "redirectUris", "webOrigins", "realmRoles", "audiences", "gatewayPermissions"],
       "properties": {
+        "mcpScopeFromApprovedBindings": {"type": "boolean"},
         "clientId": {"type": "string", "pattern": "^([a-z][a-z0-9-]*)?$"},
         "clientType": {"enum": ["confidential", "public"]},
         "redirectUris": {"$ref": "#/properties/authentication/properties/redirectUris"},

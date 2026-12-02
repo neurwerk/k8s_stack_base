@@ -23,6 +23,7 @@ authentication:
 # Supply exclusively from trusted client configuration, never addon defaults.
 # Scope permits claims for roles users already have; it never assigns user roles.
 clientApproval:
+  mcpScopeFromApprovedBindings: false
   clientId: ""
   clientType: confidential
   redirectUris: []

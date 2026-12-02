@@ -73,7 +73,7 @@ spec:
             - name: KC_APPROVED_WEB_ORIGINS
               value: {{ .Values.clientApproval.webOrigins | toJson | quote }}
             - name: KC_APPROVED_GATEWAY_ROLE_SCOPE
-              value: {{ .Values.clientApproval.gatewayPermissions | toJson | quote }}
+              value: {{ include "addon-oidc.approvedGatewayScope" . | quote }}
             {{- if hasKey .Values.authentication "postLogoutRedirectUris" }}
             - name: KC_POST_LOGOUT_REDIRECT_URIS
               value: {{ .Values.authentication.postLogoutRedirectUris | toJson | quote }}

@@ -36,6 +36,91 @@ def configuration(client="example-addon"):
 
 
 class AddonOidcTests(unittest.TestCase):
+    def derived_configuration(self):
+        values = configuration()
+        values.update(
+            authKeycloak={
+                "realm": "example", "adminUser": "setup-admin",
+                "agentgatewayClientRoles": ["mcp:alpha:invoke", "mcp:beta:invoke"],
+            },
+            clientSecret={"name": "example-oidc"},
+            aiGateway={"approvedOidcClients": [
+                {"clientId": "other-addon", "bindings": ["mcp-beta"]},
+                {"clientId": "example-addon", "bindings": ["model-api", "mcp-alpha"]},
+            ]},
+        )
+        values["authentication"].update(
+            mode="login+gateway", userTokenForwarding=True, audiences=["agentgateway"],
+            gatewayPermissions=["llm:invoke", "model:vendor/Model-1.2:invoke"],
+        )
+        values["clientApproval"].update(
+            mcpScopeFromApprovedBindings=True, audiences=["agentgateway"],
+            gatewayPermissions=list(values["authentication"]["gatewayPermissions"]),
+        )
+        return values
+
+    def gateway_scopes(self, values):
+        job = resource(render(CHART, values, namespace="auth-keycloak", value_files=()), "Job")
+        container = job["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container["command"], ["upsert-scoped-oidc-client"])
+        env = {entry["name"]: entry.get("value") for entry in container["env"]}
+        return [json.loads(env[name]) for name in (
+            "KC_GATEWAY_ROLE_SCOPE", "KC_APPROVED_GATEWAY_ROLE_SCOPE"
+        )]
+
+    def test_derived_mcp_scope_tracks_only_exact_client_bindings(self):
+        values = self.derived_configuration()
+        explicit = list(values["authentication"]["gatewayPermissions"])
+        self.assertEqual(self.gateway_scopes(values), [explicit + ["mcp:alpha:invoke"]] * 2)
+        bindings = values["aiGateway"]["approvedOidcClients"][1]["bindings"]
+        bindings.extend(["mcp-beta", "mcp-alpha"])
+        values["authentication"]["gatewayPermissions"].append("mcp:alpha:invoke")
+        values["clientApproval"]["gatewayPermissions"].append("mcp:alpha:invoke")
+        self.assertEqual(
+            self.gateway_scopes(values), [explicit + ["mcp:alpha:invoke", "mcp:beta:invoke"]] * 2
+        )
+        bindings.remove("mcp-beta")
+        self.assertEqual(self.gateway_scopes(values), [explicit + ["mcp:alpha:invoke"]] * 2)
+        for field in ("authentication", "clientApproval"):
+            invalid = copy.deepcopy(values)
+            invalid[field]["gatewayPermissions"].append("mcp:beta:invoke")
+            result = render(CHART, invalid, namespace="auth-keycloak", value_files=(), check=False)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("this client's approved bindings", result.stderr)
+
+    def test_derived_mcp_scope_rejects_missing_ambiguous_and_undeclared_approval(self):
+        values = self.derived_configuration()
+        cases = []
+        missing = copy.deepcopy(values)
+        missing["aiGateway"]["approvedOidcClients"].pop()
+        cases.append(missing)
+        duplicate = copy.deepcopy(values)
+        duplicate["aiGateway"]["approvedOidcClients"].append(
+            duplicate["aiGateway"]["approvedOidcClients"][1]
+        )
+        cases.append(duplicate)
+        for binding in ("mcp-", "mcp-Bad", "mcp-bad:invoke", "mcp-undeclared", 42):
+            invalid = copy.deepcopy(values)
+            invalid["aiGateway"]["approvedOidcClients"][1]["bindings"] = [binding]
+            cases.append(invalid)
+        login = copy.deepcopy(values)
+        login["authentication"]["mode"] = "login-only"
+        cases.append(login)
+        for invalid in cases:
+            with self.subTest(values=invalid):
+                result = render(CHART, invalid, namespace="auth-keycloak", value_files=(), check=False)
+                self.assertNotEqual(result.returncode, 0)
+
+    def test_disabled_derivation_preserves_existing_job(self):
+        values = self.derived_configuration()
+        del values["clientApproval"]["mcpScopeFromApprovedBindings"]
+        baseline = render(CHART, values, namespace="auth-keycloak", value_files=()).stdout
+        values["clientApproval"]["mcpScopeFromApprovedBindings"] = False
+        values["aiGateway"] = {"approvedOidcClients": "ignored when disabled"}
+        self.assertEqual(
+            render(CHART, values, namespace="auth-keycloak", value_files=()).stdout, baseline
+        )
+
     def test_platform_clients_are_reserved_but_application_clients_are_allowed(self):
         for client in (
             "agentgateway",
