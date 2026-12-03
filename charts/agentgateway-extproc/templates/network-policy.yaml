@@ -45,6 +45,14 @@ spec:
         - port: {{ .Values.monitorAgentgatewayExtproc.ports.container.http }}
           protocol: TCP
   egress:
+    {{- if and .Values.docling.enabled .Values.docling.gateway.enabled }}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports: [{port: {{ .Values.traefik.ports.websecure.port }}, protocol: TCP}]
+    {{- end }}
     {{- if .Values.monitorAgentgatewayExtproc.noticePreferences.enabled }}
     - to:
         - namespaceSelector:
@@ -67,7 +75,7 @@ spec:
         - port: {{ .Values.monitorAgentgatewayExtproc.imageInspection.port }}
           protocol: TCP
     {{- end }}
-    {{- if .Values.docling.enabled }}
+    {{- if and .Values.docling.enabled (not .Values.docling.gateway.enabled) }}
     {{- if eq .Values.docling.mode "external" }}
     - to:
         {{- range .Values.docling.external.cidrs }}

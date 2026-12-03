@@ -1,0 +1,143 @@
+{{- if .Values.aiGateway.selfHosted.enabled }}
+{{- range $binding := include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray }}
+{{- $name := printf "ai-native-%s" $binding.id }}
+{{- $identity := include "infra-agentgateway.routeIdentityAuthorization" (dict "root" $ "binding" (dict "id" "self-hosted") "entry" (dict "mode" "api")) }}
+{{- $permission := printf `(%s) && metadata.neurwerk_identity.provider_credential_source == "none" && %s.all(p, p in metadata.neurwerk_identity.permissions)` $identity ($binding.requiredPermissions | toJson) }}
+{{- $conditions := list }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ $name }}
+  namespace: infra-agentgateway
+spec:
+  parentRefs:
+    - {name: infra-agentgateway-gateway, sectionName: api-bindings}
+  rules:
+    {{- range $operation := $binding.operations }}
+    {{- $conditions = append $conditions (printf "(%s)" (include "infra-agentgateway.nativeOperationCondition" $operation | trim | replace "\n" " ")) }}
+    {{- $task := eq $operation.method "GET" }}
+    - name: {{ $operation.id }}
+      matches:
+        - method: {{ $operation.method }}
+          path:
+            type: {{ ternary "PathPrefix" "Exact" $task }}
+            value: {{ printf "/self-hosted/api/v1%s" $operation.path | quote }}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path:
+              type: {{ ternary "ReplacePrefixMatch" "ReplaceFullPath" $task }}
+              {{ ternary "replacePrefixMatch" "replaceFullPath" $task }}: {{ $operation.upstreamPath | quote }}
+      backendRefs:
+        - {group: agentgateway.dev, kind: AgentgatewayBackend, name: {{ $name }}}
+      {{- if eq $binding.id "docling" }}
+      timeouts:
+        request: {{ printf "%ds" (add (int $.Values.docling.syncWaitSeconds) 30) | quote }}
+        backendRequest: {{ printf "%ds" (add (int $.Values.docling.syncWaitSeconds) 15) | quote }}
+      {{- end }}
+    {{- end }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: {{ $name }}-processing
+  namespace: infra-agentgateway
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ $name }}}
+  traffic:
+    phase: PostRouting
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - >-
+            {{- $permission | nindent 12 }} &&
+            ({{ join " || " $conditions }})
+    retry:
+      attempts: 1
+      precondition: 'false'
+      codes: []
+    # Buffered extProc sends headers first; its admission slot gates upload buffering.
+    extProc:
+      conditional:
+        {{- range $operation := $binding.operations }}
+        - condition: {{ include "infra-agentgateway.nativeOperationCondition" $operation | trim | replace "\n" " " | squote }}
+          policy:
+            backendRef:
+              group: ""
+              kind: Service
+              name: monitor-agentgateway-extproc-service
+              namespace: monitor-agentgateway-extproc
+              port: {{ $.Values.guardrails.llmPolicyEngine.extProcPort }}
+            failureMode: FailClosed
+            metadataContext:
+              agentgateway.dev.grpc_initial_metadata:
+                x-request-id: 'metadata.neurwerk_identity.request_id'
+              neurwerk.native_admission:
+                contract_version: '1'
+                request_id: 'metadata.neurwerk_identity.request_id'
+                principal_id: 'metadata.neurwerk_identity.principal_id'
+                policy_revision: 'metadata.neurwerk_identity.policy_revision'
+                binding_id: '"self-hosted"'
+                destination_id: {{ $binding.destination | toJson | squote }}
+                operation_id: {{ $operation.id | toJson | squote }}
+                permissions: {{ printf `%s.filter(p, p in metadata.neurwerk_identity.permissions)` ($binding.requiredPermissions | toJson) | squote }}
+                {{- range $key, $value := $binding.limits }}
+                {{ $key }}: {{ int $value | toString | quote }}
+                {{- end }}
+                upstream_model: {{ $binding.upstreamModel | toJson | squote }}
+            processingOptions:
+              requestHeaderMode: Send
+              requestBodyMode: Buffered
+              responseHeaderMode: Skip
+              responseBodyMode: None
+              allowModeOverride: false
+        {{- end }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata:
+  name: {{ $name }}
+  namespace: infra-agentgateway
+spec:
+  static:
+    host: {{ $binding.host | quote }}
+    port: {{ $binding.port }}
+  policies:
+    # Backend transformations run only after the request-side extProc has accepted
+    # the request. Its local refusal must keep the original marker.
+    transformation:
+      request:
+        remove: [x-neurwerk-native-admission]
+      response:
+        remove: [x-neurwerk-native-admission]
+    {{- if $binding.tls }}
+    tls:
+      sni: {{ $binding.host | quote }}
+      verifySubjectAltNames: [{{ $binding.host | quote }}]
+      {{- if eq $binding.id "docling" }}
+      caCertificateRefs:
+        - {kind: ConfigMap, name: infra-openbao-ca-bundle, key: ca.crt}
+      {{- end }}
+    {{- end }}
+    auth:
+      secretRef: {{ $binding.runtimeSecretRef | toJson }}
+      {{- if eq $binding.credentialHeader "x-api-key" }}
+      location:
+        header: {name: x-api-key}
+      {{- end }}
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          {{- range $index, $operation := $binding.operations }}
+          - >-
+            {{- $permission | nindent 12 }} &&
+            {{ index $conditions $index }} &&
+            {{ include "infra-agentgateway.nativeProofContext" (dict "binding" $binding "operation" $operation) | trim | nindent 12 }}.with(
+              expected, expected.all(k, extproc["neurwerk.native_proof"][k] == expected[k]))
+          {{- end }}
+{{- end }}
+{{- end }}

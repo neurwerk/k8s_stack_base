@@ -11,6 +11,10 @@
 {{- $listeners = append $listeners (dict "name" (printf "inspect-%s" $binding.id) "mode" "forward_proxy" "host" $binding.host "entries" (list (dict "prefix" "/" "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" $binding.credentialHeader))) }}
 {{- end }}
 {{- end }}
+{{- if .Values.aiGateway.selfHosted.enabled }}
+{{- $apiEntries = append $apiEntries (dict "prefix" "/self-hosted/api" "source" "none" "identityHeader" "authorization" "credentialHeader" "") }}
+{{- $apiBindings = append $apiBindings (dict "id" "self-hosted") }}
+{{- end }}
 {{- $apiEntries = append $apiEntries (dict "prefix" "/mcp" "source" "none" "identityHeader" "authorization" "credentialHeader" "") }}
 {{- if (index .Values "mcp-servers").enabled }}
 {{- range $server := include "infra-agentgateway.effectiveMcpServers" . | fromYamlArray }}

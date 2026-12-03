@@ -5,6 +5,10 @@
 {{- fail "bridge is PostgreSQL-only; remove legacy postgres.enabled, persistence and config.database_url values" }}
 {{- end }}
 {{- $registrations := .Values.authKeycloakApiKeyBridge.managedRegistrations | default list }}
+{{- if .Values.docling.gateway.enabled }}
+{{- $registrations = append $registrations (dict "grantConfigMap" "extproc-docling-gateway-grant" "grantKey" "grant.json"
+  "verifierSecret" "extproc-docling-gateway-verifier" "verifierKey" "sha256") }}
+{{- end }}
 {{- $managedFiles := list }}
 {{- $oidcBindings := dict }}
 {{- range $group := list "self-hosted-api-providers" "external-api-providers" "external-subscription-providers" }}
@@ -19,6 +23,14 @@
 {{- $_ := set $oidcBindings $id ($clients | uniq) }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if .Values.aiGateway.selfHosted.enabled }}
+{{- if hasKey $oidcBindings "self-hosted" }}{{ fail "self-hosted is reserved for aggregate discovery" }}{{ end }}
+{{- $clients := list }}
+{{- range .Values.aiGateway.approvedOidcClients | default list }}
+{{- if has "self-hosted" .bindings }}{{ $clients = append $clients .clientId }}{{ end }}
+{{- end }}
+{{- $_ := set $oidcBindings "self-hosted" ($clients | uniq) }}
 {{- end }}
 {{- range $index, $registration := $registrations }}
 {{- range $field := list "grantConfigMap" "grantKey" "verifierSecret" "verifierKey" }}

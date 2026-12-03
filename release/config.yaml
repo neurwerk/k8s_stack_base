@@ -128,6 +128,16 @@ packages:
       handoff from the applications stage before selection.
     chartPrefixes:
     - charts/keycloak/realm-config/active-directory
+  - path: releases/agentgateway/native-secret-sync/whisper
+    status: included
+    reason: Optional Whisper backend credential delivery. Provision only a copy of the existing
+      transcription runtime key before enabling the native route.
+    chartPrefixes: []
+  - path: releases/agentgateway/native-secret-sync/docling
+    status: included
+    reason: Optional Docling backend and managed caller credential delivery. Preserve the native
+      runtime key and prepare the scoped caller grant and verifier before activation.
+    chartPrefixes: []
   - path: releases/docling/image-inspection-secret-sync
     status: included
     reason: Optional private image-reader credential delivery; provision the runtime and API key before

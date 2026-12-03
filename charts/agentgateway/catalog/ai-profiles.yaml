@@ -21,6 +21,21 @@ openai-responses-v1:
       restoration_scope: request
       limitations: ["JSON and SSE only; persistent history and WebSocket operations are unqualified."]
   limitations: ["Browser proxy challenges are unsupported.", "Restoration mappings are request-local; opaque continuation is unsupported."]
+openai-audio-transcriptions-v1:
+  revision: "1"
+  operations:
+    - {id: audio-transcriptions, support: unknown, restoration_scope: none, limitations: ["POST /audio/transcriptions; multipart audio."]}
+  limitations: ["Native transcription; no PII processing."]
+docling-serve-v1:
+  revision: "1"
+  operations:
+    - {id: document-file, support: unknown, restoration_scope: none, limitations: ["POST /document/file."]}
+    - {id: document-source, support: unknown, restoration_scope: none, limitations: ["POST /document/source."]}
+    - {id: document-file-async, support: unknown, restoration_scope: none, limitations: ["POST /document/file/async."]}
+    - {id: document-source-async, support: unknown, restoration_scope: none, limitations: ["POST /document/source/async."]}
+    - {id: document-status, support: unknown, restoration_scope: none, limitations: ["GET /document/status/{task_id}."]}
+    - {id: document-result, support: unknown, restoration_scope: none, limitations: ["GET /document/result/{task_id}."]}
+  limitations: ["Native document conversion; no PII processing."]
 openai-codex-responses-v1:
   providers: [OpenAI]
   credentialHeader: authorization

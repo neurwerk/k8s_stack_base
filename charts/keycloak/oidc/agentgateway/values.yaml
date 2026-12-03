@@ -23,6 +23,10 @@ authKeycloak:
   # agentgatewayRedirectUri: "" => set in client_*/config/client.yaml
   # agentgatewayWebOrigin: "" => set in client_*/config/client.yaml
 
+docling:
+  gateway:
+    enabled: false
+
 # k8sTools — init script image version
 k8sTools:
   image: ghcr.io/neurwerk/k8s-stack-tooling:0.18.3@sha256:fa30429bb143f0176867741dcf55eae422d69157b5f033e9d007745dd3639d79

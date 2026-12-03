@@ -101,7 +101,12 @@ spec:
           {{- end }}
       {{- if .Values.guardrails.llmPolicyEngine.enabled }}
       http:
-        maxBufferSize: {{ if .Values.docling.enabled }}67108864{{ else }}{{ int .Values.guardrails.llmPolicyEngine.maxBufferSize }}{{ end }}
+        {{- $maxBufferSize := int .Values.guardrails.llmPolicyEngine.maxBufferSize }}
+        {{- if .Values.docling.enabled }}{{ $maxBufferSize = 67108864 }}{{ end }}
+        {{- if and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.transcription.enabled }}
+        {{- $maxBufferSize = int (max $maxBufferSize .Values.aiGateway.selfHosted.transcription.maxRequestBytes) }}
+        {{- end }}
+        maxBufferSize: {{ $maxBufferSize }}
       {{- end }}
     config:
       adminAddr: "0.0.0.0:15000"

@@ -2,7 +2,7 @@ apiVersion: v2
 name: docling
 description: Official Docling Serve with internal CPU or external service selection
 type: application
-version: 0.6.0
+version: 0.6.1
 appVersion: "1.38.2"
 annotations:
   source.repository: https://github.com/docling-project/docling-serve

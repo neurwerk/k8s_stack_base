@@ -361,6 +361,12 @@ class GroupedGatewayTests(unittest.TestCase):
     def test_discovery_scope_and_bridge_inputs(self):
         values = binding_values()
         values["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/local/api"
+        values["aiGateway"]["selfHosted"] = {
+            "enabled": True, "chatBindingId": "local",
+            "transcription": {"enabled": True, "upstreamURL": "https://whisper.example.test",
+                              "upstreamModel": "runtime/whisper"},
+        }
+        values["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/stt-general:invoke")
         values["external-api-providers"][1]["enabled"] = False
         codex = {
             "id": "codex", "enabled": True, "providerId": "openai",
@@ -373,12 +379,13 @@ class GroupedGatewayTests(unittest.TestCase):
         values["authKeycloak"]["agentgatewayClientRoles"].append("model:codex-chat:invoke")
         values["aiGateway"]["approvedOidcClients"] = [
             {"clientId": "addon-one", "bindings": ["openai"]},
-            {"clientId": "addon-two", "bindings": ["local"]},
+            {"clientId": "addon-two", "bindings": ["local", "self-hosted"]},
             {"clientId": "addon-three", "bindings": ["codex"]},
         ]
         rendered = render("agentgateway", values)
         for binding, prefix in [("openai", "/bindings/openai"), ("local", "/local/api"),
-                                ("codex", "/bindings/codex")]:
+                                 ("self-hosted", "/self-hosted/api"),
+                                 ("codex", "/bindings/codex")]:
             route = resource(rendered, "HTTPRoute", f"ai-{binding}-model-discovery")
             first, second = route["spec"]["rules"]
             self.assertEqual(first["matches"][0]["path"]["value"], prefix + "/v1/models")
@@ -390,9 +397,24 @@ class GroupedGatewayTests(unittest.TestCase):
             self.assertIn(prefix + "/v1/models/", expression)
             self.assertIn('metadata.neurwerk_identity.method == "GET"', expression)
             self.assertNotIn("model:model/", expression)
+        owners = {item["id"]: item for item in catalog(rendered)["self-hosted-api-providers"]}
+        self.assertEqual([item["id"] for item in owners["local"]["destinations"]], ["local-chat"])
+        self.assertEqual(owners["self-hosted"]["destinations"], [])
+        self.assertEqual(owners["self-hosted"]["routes"][0]["projection_destination_ids"],
+                         ["local-chat", "self-hosted/stt-general"])
+        self.assertEqual([item["id"] for item in owners["whisper"]["destinations"]],
+                         ["self-hosted/stt-general"])
+        backend = resource(rendered, "AgentgatewayBackend", "ai-native-whisper")
+        self.assertEqual(backend["spec"]["policies"]["transformation"], {
+            "request": {"remove": ["x-neurwerk-native-admission"]},
+            "response": {"remove": ["x-neurwerk-native-admission"]},
+        })
+        published = resource(rendered, "ConfigMap", "agentgateway-access-catalog")
+        self.assertNotIn("model:self-hosted/stt-general:invoke", published["data"]["values.yaml"])
         bridge = render("keycloak-api-key-bridge", values)
         mapping = json.loads(env_value(bridge, "KEYCLOAK_API_KEY_BRIDGE_GATEWAY_CALLER_OIDC_CLIENTS_BY_BINDING"))
         self.assertEqual(mapping, {"openai": ["addon-one"], "local": ["addon-two"], "openrouter": [],
+                                   "self-hosted": ["addon-two"],
                                    "codex": ["addon-three"]})
         env = resource(bridge, "Deployment", "auth-keycloak-api-key-bridge-deployment")["spec"]["template"]["spec"]["containers"][0]["env"]
         self.assertFalse(any(item["name"] in {
@@ -406,7 +428,8 @@ class GroupedGatewayTests(unittest.TestCase):
                 bridge = render("keycloak-api-key-bridge", values)
                 mapping = json.loads(env_value(
                     bridge, "KEYCLOAK_API_KEY_BRIDGE_GATEWAY_CALLER_OIDC_CLIENTS_BY_BINDING"))
-                self.assertEqual(mapping, {"openai": ["addon-one"], "local": ["addon-two"], "openrouter": []})
+                self.assertEqual(mapping, {"openai": ["addon-one"], "local": ["addon-two"],
+                                           "openrouter": [], "self-hosted": ["addon-two"]})
 
     def test_capacity_and_constant_shared_policy(self):
         for count in [9, 33, 256]:
@@ -529,9 +552,24 @@ class CredentialModeTests(unittest.TestCase):
         for enabled in (False, True):
             values = binding_values()
             values["external-api-providers"][0]["localReroute"] = "local-chat"
+            values["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/local/api"
+            values["aiGateway"]["selfHosted"] = {
+                "enabled": True, "chatBindingId": "local",
+                "transcription": {"enabled": True, "upstreamURL": "https://whisper.example.test",
+                                  "upstreamModel": "runtime/whisper"},
+            }
+            values["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/stt-general:invoke")
             if enabled:
                 values["self-hosted-api-providers"][0]["normalizeStreamCreated"] = True
             rendered = render("agentgateway", values)
+            route = resource(rendered, "HTTPRoute", "ai-local-api")
+            rule, = route["spec"]["rules"]
+            self.assertEqual([match["path"]["value"] for match in rule["matches"]],
+                             ["/local/api", "/self-hosted/api/v1/chat/completions"])
+            native = resource(rendered, "AgentgatewayPolicy", "ai-native-whisper-processing")
+            processor, = native["spec"]["traffic"]["extProc"]["conditional"]
+            self.assertIn("neurwerk.native_admission", processor["policy"]["metadataContext"])
+            self.assertNotIn("neurwerk.destination_policy", processor["policy"]["metadataContext"])
             for binding in ("local", "openai"):
                 policy = resource(rendered, "AgentgatewayPolicy", f"ai-{binding}-api-processing")
                 branches = policy["spec"]["traffic"]["extProc"]["conditional"]
@@ -541,6 +579,9 @@ class CredentialModeTests(unittest.TestCase):
                     targets = self.value(metadata["reroute_targets"], {})
                     if binding == "local":
                         self.assertIs(models["local-chat"]["normalize_stream_created"], enabled)
+                        context = metadata["request_context"]
+                        self.assertIn('"/self-hosted/api"', context)
+                        self.assertIn('"/local/api"', context)
                     else:
                         self.assertIs(models["example-chat"]["normalize_stream_created"], False)
                         self.assertIs(targets["local-chat"]["normalize_stream_created"], enabled)

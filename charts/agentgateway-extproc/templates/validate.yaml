@@ -6,6 +6,15 @@
   {{- fail "monitorAgentgatewayExtproc.compatibility.controls permits at most 128 rules" -}}
 {{- end -}}
 {{- $docling := .Values.docling -}}
+{{- if and $docling.gateway.enabled (not (and $docling.enabled (eq $docling.mode "internal") .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.document.enabled)) -}}
+{{- fail "docling.gateway.enabled requires enabled internal Docling and the self-hosted document API" -}}
+{{- end -}}
+{{- if $docling.gateway.enabled -}}
+{{- $hostname := .Values.infraAgentgatewayWrapper.hostname -}}
+{{- if or (eq $hostname "place.holder") (not (regexMatch `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$` $hostname)) -}}
+{{- fail "docling.gateway.enabled requires an exact infraAgentgatewayWrapper.hostname" -}}
+{{- end -}}
+{{- end -}}
 {{- if not (kindIs "bool" $docling.enabled) -}}
   {{- fail "docling.enabled must be boolean" -}}
 {{- end -}}

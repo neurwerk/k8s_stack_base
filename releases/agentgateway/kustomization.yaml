@@ -18,6 +18,9 @@ configMapGenerator:
   - name: base-shared-pii-config-map
     files:
       - values.yaml=../shared/default-pii-settings.yaml
+  - name: base-shared-document-attachments-config-map
+    files:
+      - values.yaml=../shared/document-attachments.yaml
   - name: base-shared-mcp-config-map
     files:
       - values.yaml=../shared/default-mcp-settings.yaml

@@ -16,6 +16,23 @@
 reasoning:
   maxFingerprints: 4096
 
+aiGateway:
+  selfHosted:
+    enabled: false
+    transcription:
+      enabled: false
+      maxRequestBytes: 27262976
+    document:
+      enabled: false
+
+infraAgentgatewayWrapper:
+  hostname: ""
+
+traefik:
+  ports:
+    websecure:
+      port: 443
+
 monitorAgentgatewayExtproc:
   alerts:
     # Covers dependency failures and response failures after headers were sent.
@@ -127,6 +144,8 @@ monitorAgentgatewayExtproc:
 docling:
   enabled: false
   mode: internal
+  gateway:
+    enabled: false
   external:
     # Complete private Docling Serve origin. HTTPS verification remains enabled.
     url: ""

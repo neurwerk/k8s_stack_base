@@ -10,6 +10,13 @@
 {{- fail "monitorAgentgatewayExtproc.engine.readinessTimeout must be greater than zero and at most one second" -}}
 {{- end }}
 {{- $docling := .Values.docling -}}
+{{- $gatewayDocling := and $docling.enabled $docling.gateway.enabled -}}
+{{- $nativeTranscription := and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.transcription.enabled -}}
+{{- $nativeDocument := and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.document.enabled -}}
+{{- $grpcReceiveBytes := int .Values.monitorAgentgatewayExtproc.grpcMaxReceiveMessageBytes -}}
+{{- if $nativeTranscription -}}
+{{- $grpcReceiveBytes = int (max $grpcReceiveBytes (add .Values.aiGateway.selfHosted.transcription.maxRequestBytes 1048576)) -}}
+{{- end -}}
 {{- $externalDocling := and $docling.enabled (eq $docling.mode "external") -}}
 {{- $imageInspection := .Values.monitorAgentgatewayExtproc.imageInspection -}}
 {{- $reloadConfigMaps := list -}}
@@ -21,7 +28,7 @@
 {{- end -}}
 {{- $reloadSecrets := "monitor-agentgateway-extproc-engine-client-tls" -}}
 {{- if $docling.enabled -}}
-{{- $reloadSecrets = printf "%s,monitor-agentgateway-extproc-docling-secret" $reloadSecrets -}}
+{{- $reloadSecrets = printf "%s,%s" $reloadSecrets (ternary "extproc-docling-gateway-key" "monitor-agentgateway-extproc-docling-secret" $gatewayDocling) -}}
 {{- end -}}
 {{- if $imageInspection.enabled -}}
 {{- $reloadSecrets = printf "%s,%s" $reloadSecrets $imageInspection.tokenSecretRef.name -}}
@@ -136,6 +143,17 @@ spec:
             {{- if $docling.enabled }}
             - name: EXTPROC_DOCLING__ENABLED
               value: "true"
+            {{- if $gatewayDocling }}
+            - name: EXTPROC_DOCLING__MODE
+              value: gateway
+            - name: EXTPROC_DOCLING__GATEWAY_BASE_URL
+              value: {{ printf "https://%s" .Values.infraAgentgatewayWrapper.hostname | quote }}
+            - name: EXTPROC_DOCLING__GATEWAY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: extproc-docling-gateway-key
+                  key: api-key
+            {{- else }}
             - name: EXTPROC_DOCLING__BASE_URL
               value: {{ ternary (trimSuffix "/" $docling.external.url) "https://docling.docling.svc" $externalDocling | quote }}
             - name: EXTPROC_DOCLING__ALLOW_HTTP
@@ -155,6 +173,7 @@ spec:
                 secretKeyRef:
                   name: monitor-agentgateway-extproc-docling-secret
                   key: api-key
+            {{- end }}
             - name: EXTPROC_DOCLING__TIMEOUT
               value: {{ $docling.syncWaitSeconds | quote }}
             - name: EXTPROC_DOCLING__DOCUMENT_TIMEOUT
@@ -185,9 +204,15 @@ spec:
             - name: EXTPROC_MAX_TRANSFORMED_REQUEST_BYTES
               value: {{ .Values.monitorAgentgatewayExtproc.maxTransformedRequestBytes | quote }}
             - name: EXTPROC_GRPC_MAX_RECEIVE_MESSAGE_BYTES
-              value: {{ if $docling.enabled }}"68222976"{{ else }}{{ .Values.monitorAgentgatewayExtproc.grpcMaxReceiveMessageBytes | quote }}{{ end }}
+              value: {{ if $docling.enabled }}"68222976"{{ else }}{{ $grpcReceiveBytes | quote }}{{ end }}
             - name: EXTPROC_GRPC_MAXIMUM_CONCURRENT_RPCS
               value: {{ .Values.monitorAgentgatewayExtproc.grpcMaximumConcurrentRpcs | quote }}
+            {{- if or $nativeTranscription $nativeDocument }}
+            - name: EXTPROC_NATIVE__ENABLED
+              value: "true"
+            - name: EXTPROC_NATIVE__MAX_REQUEST_BYTES
+              value: {{ if $nativeDocument }}"58720256"{{ else }}{{ .Values.aiGateway.selfHosted.transcription.maxRequestBytes | quote }}{{ end }}
+            {{- end }}
           volumeMounts:
             - name: engine-tls
               mountPath: /var/run/pii-engine/tls

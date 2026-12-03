@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 import types
@@ -14,6 +15,7 @@ import yaml
 from unittest.mock import patch, Mock, mock_open
 
 from helm import ROOT, env_value, render, resource, resources
+import test_agentgateway_inspection as gateway_test
 
 
 class DoclingTests(unittest.TestCase):
@@ -88,6 +90,50 @@ class DoclingTests(unittest.TestCase):
                     "mode": "external", "external": external | override,
                 }}, check=False)
                 self.assertNotEqual(result.returncode, 0)
+
+        migrated = gateway_test.binding_values()
+        migrated["aiGateway"]["selfHosted"] = {
+            "enabled": True, "chatBindingId": "local", "document": {"enabled": True},
+        }
+        migrated["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/docling-standard:invoke")
+        migrated["docling"] = {"enabled": True, "gateway": {"enabled": True}}
+        migrated["infraAgentgatewayWrapper"] = {"hostname": "gateway.example.test"}
+        processor = render("agentgateway-extproc", migrated)
+        self.assertEqual(env_value(processor, "EXTPROC_DOCLING__GATEWAY_BASE_URL"),
+                         "https://gateway.example.test")
+        self.assertEqual(env_value(processor, "EXTPROC_DOCLING__MODE"), "gateway")
+        self.assertEqual(env_value(processor, "EXTPROC_NATIVE__ENABLED"), "true")
+        self.assertEqual(env_value(processor, "EXTPROC_NATIVE__MAX_REQUEST_BYTES"), str(56 * 1024**2))
+        self.assertNotIn("EXTPROC_DOCLING__CA_CERT", processor.stdout)
+        self.assertIn({
+            "to": [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+                "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
+            }],
+            "ports": [{"port": 443, "protocol": "TCP"}],
+        }, resource(processor, "NetworkPolicy")["spec"]["egress"])
+        deployment = resource(processor, "Deployment")
+        env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        gateway_key = next(item for item in env if item["name"] == "EXTPROC_DOCLING__GATEWAY_API_KEY")
+        self.assertEqual(gateway_key["valueFrom"]["secretKeyRef"],
+                         {"name": "extproc-docling-gateway-key", "key": "api-key"})
+        self.assertNotIn("monitor-agentgateway-extproc-docling-secret", processor.stdout)
+        gateway = render("agentgateway", migrated)
+        backend = resource(gateway, "AgentgatewayBackend", "ai-native-docling")
+        self.assertEqual(backend["spec"]["policies"]["auth"], {
+            "secretRef": {"name": "agentgateway-docling-runtime", "key": "api-key"},
+            "location": {"header": {"name": "x-api-key"}},
+        })
+        self.assertEqual(backend["spec"]["policies"]["tls"]["verifySubjectAltNames"],
+                         ["docling.docling.svc.cluster.local"])
+        self.assertEqual(backend["spec"]["policies"]["transformation"], {
+            "request": {"remove": ["x-neurwerk-native-admission"]},
+            "response": {"remove": ["x-neurwerk-native-admission"]},
+        })
+        edge = resource(gateway, "HTTPRoute", "infra-agentgateway-external-httproute")["spec"]
+        self.assertIn("/self-hosted/api", {
+            match["path"]["value"] for rule in edge["rules"] for match in rule["matches"]
+        })
 
     def test_disabled_is_empty_and_peer_changes_are_gated(self):
         self.assertEqual(render("docling", {"docling": {"enabled": False}}).stdout.strip(), "")
@@ -342,6 +388,73 @@ class DoclingTests(unittest.TestCase):
         ):
             with self.subTest(override=override):
                 self.assertNotEqual(render("docling", {"docling": docling | override}, check=False).returncode, 0)
+
+        values = gateway_test.binding_values()
+        values["aiGateway"]["selfHosted"] = {
+            "enabled": True, "chatBindingId": "local", "document": {"enabled": True},
+        }
+        grant = "model:self-hosted/docling-standard:invoke"
+        values["authKeycloak"]["agentgatewayClientRoles"].append(grant)
+        values["docling"] = {"enabled": True}
+        rendered = render("agentgateway", values)
+        published = resource(rendered, "ConfigMap", "agentgateway-access-catalog")
+        self.assertNotIn(grant, published["data"]["values.yaml"])
+        realm_values = yaml.safe_load(published["data"]["values.yaml"])
+        realm_values["authKeycloak"]["agentgatewayClientRoles"] = values["authKeycloak"]["agentgatewayClientRoles"]
+        realm = render("keycloak/realm-config/realm-roles", realm_values)
+        groups = json.loads(env_value(realm, "KC_ACCESS_GROUPS"))
+        all_llm = groups["/access/neurwerk-llm-all-users"]["clientRoles"]["agentgateway"]
+        self.assertIn("model:local-chat:invoke", all_llm)
+        self.assertNotIn(grant, all_llm)
+        route = resource(rendered, "HTTPRoute", "ai-native-docling")
+        rules = {}
+        for rule in route["spec"]["rules"]:
+            match, = rule["matches"]
+            rewrite, = rule["filters"]
+            path = rewrite["urlRewrite"]["path"]
+            rules[(match["method"], match["path"]["value"])] = (
+                match["path"]["type"], path.get("replaceFullPath") or path.get("replacePrefixMatch"))
+            self.assertEqual(rule["backendRefs"][0]["name"], "ai-native-docling")
+        prefix = "/self-hosted/api/v1/document"
+        self.assertEqual(rules, {
+            ("POST", prefix + "/file"): ("Exact", "/v1/convert/file"),
+            ("POST", prefix + "/source"): ("Exact", "/v1/convert/source"),
+            ("POST", prefix + "/file/async"): ("Exact", "/v1/convert/file/async"),
+            ("POST", prefix + "/source/async"): ("Exact", "/v1/convert/source/async"),
+            ("GET", prefix + "/status"): ("PathPrefix", "/v1/status/poll"),
+            ("GET", prefix + "/result"): ("PathPrefix", "/v1/result"),
+        })
+        traffic = resource(rendered, "AgentgatewayPolicy", "ai-native-docling-processing")["spec"]["traffic"]
+        self.assertNotIn("buffer", traffic)
+        branches = traffic["extProc"]["conditional"]
+        self.assertEqual(len(branches), 6)
+        for branch in branches:
+            policy = branch["policy"]
+            self.assertEqual(policy["failureMode"], "FailClosed")
+            self.assertEqual(policy["processingOptions"], {
+                "requestHeaderMode": "Send", "requestBodyMode": "Buffered",
+                "responseHeaderMode": "Skip", "responseBodyMode": "None", "allowModeOverride": False,
+            })
+            metadata = policy["metadataContext"]["neurwerk.native_admission"]
+            self.assertEqual(metadata["max_request_bytes"], str(56 * 1024**2))
+            self.assertEqual(metadata["max_file_bytes"], str(20 * 1024**2))
+            self.assertEqual(metadata["max_total_file_bytes"], str(40 * 1024**2))
+        expression, = traffic["authorization"]["policy"]["matchExpressions"]
+        revision = re.search(r'policy_revision == "([a-f0-9]+)"', expression).group(1)
+        cases = [(method, path if method == "POST" else path + "/task-123", True) for method, path in rules]
+        cases += [("GET", prefix + suffix, False) for suffix in (
+            "/file", "/status", "/status/task-1/extra", "/result/", "/health", "/management")]
+        cases += [("POST", prefix + "/status/task-1", False)]
+        checks = gateway_test.ApprovedOidcTests()
+        for method, path, allowed in cases:
+            for permissions in (["llm:invoke", grant], ["llm:invoke"]):
+                with self.subTest(method=method, path=path, permissions=permissions):
+                    context = {"jwt": {}, "metadata": {"neurwerk_identity": {
+                        "contract_version": 1, "policy_revision": revision, "entry_mode": "api",
+                        "principal_id": "synthetic-processor", "method": method, "path": path,
+                        "provider_credential_source": "none", "permissions": permissions,
+                    }}}
+                    self.assertEqual(checks.evaluate(expression, context), allowed and grant in permissions)
 
     def test_http_external_serve_requires_opt_in_and_matching_port(self):
         for authority, port in (("10.20.30.40:8080", 8080), ("10.20.30.40", 80)):

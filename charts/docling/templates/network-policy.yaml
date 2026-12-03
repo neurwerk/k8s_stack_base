@@ -21,6 +21,14 @@ spec:
             matchLabels:
               app.kubernetes.io/name: docling-result-cleanup
               app.kubernetes.io/instance: {{ .Release.Name }}
+        {{- if and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.document.enabled }}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: infra-agentgateway}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: infra-agentgateway-gateway
+              gateway.networking.k8s.io/gateway-name: infra-agentgateway-gateway
+        {{- end }}
       ports: [{port: 5001, protocol: TCP}]
   egress:
     - to:

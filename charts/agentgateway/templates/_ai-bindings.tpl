@@ -18,7 +18,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if ne $cfg.enabled true }}{{ fail "aiGateway.enabled must be true; the unbound gateway has been removed" }}{{ end -}}
 {{- if $cfg.enabled -}}
 {{- range $key, $_ := $cfg -}}
-{{- if not (has $key (list "enabled" "apiPort" "proxy" "approvedOidcClients")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
+{{- if not (has $key (list "enabled" "apiPort" "proxy" "approvedOidcClients" "selfHosted")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- if hasKey .Values "mcp" }}{{ fail "root mcp has been removed; use mcp-servers" }}{{ end -}}
 {{- $entries := list -}}
@@ -44,6 +44,22 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- $ids := dict -}}{{- $hosts := dict -}}{{- $destinations := dict -}}{{- $prefixes := list -}}
 {{- $roles := include "infra-agentgateway.effectiveRoles" . | fromYamlArray -}}
+{{- $selfHosted := $cfg.selfHosted -}}
+{{- $chatFound := false -}}
+{{- if not $selfHosted.enabled -}}
+{{- if or $selfHosted.transcription.enabled $selfHosted.document.enabled }}{{ fail "native destinations require aiGateway.selfHosted.enabled" }}{{ end -}}
+{{- else -}}
+{{- if not $.Values.externalGateway.enabled }}{{ fail "the self-hosted API requires externalGateway.enabled" }}{{ end -}}
+{{- $_ := set $ids "self-hosted" true -}}
+{{- $prefixes = append $prefixes "/self-hosted/api" -}}
+{{- range include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray -}}
+{{- $_ := set $ids .id true -}}
+{{- $_ := set $destinations .destination true -}}
+{{- range .requiredPermissions -}}
+{{- if not (has . $roles) }}{{ fail (printf "native destination requires declared AgentGateway role %s" .) }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $profiles := .Files.Get "catalog/ai-profiles.yaml" | fromYaml -}}
 {{- $upstreams := dict -}}
 {{- $catalog := dict -}}
@@ -232,18 +248,26 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $_ := set $model "credentialSources" $effectiveModes -}}
 {{- end -}}
 {{- $apiEntries := list -}}
+{{- $chatAlias := and $selfHosted.enabled (eq $binding.id $selfHosted.chatBindingId) -}}
+{{- if $chatAlias -}}
+{{- if not (and $binding.api $binding.local (has "openai-chat-completions-v1" $binding.profiles)) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
+{{- $chatFound = true -}}
+{{- end -}}
 {{- if $binding.api -}}
 {{- range $source := $sources -}}
 {{- $override := and (eq $source "override") (not (has "openai-codex-responses-v1" $binding.profiles)) -}}
 {{- $name := ternary "api-override" "api" $override -}}
 {{- $entryPrefix := ternary (printf "/override%s" $prefix) $prefix $override -}}
-{{- $apiEntries = append $apiEntries (dict "name" $name "id" (printf "api-%s%s" $id (ternary "-override" "" $override)) "mode" "api" "listener" "api-bindings" "prefix" $entryPrefix "source" $source "identityHeader" (ternary "authorization-neurwerk" "authorization" (eq $source "override"))) -}}
+{{- $entry := dict "name" $name "id" (printf "api-%s%s" $id (ternary "-override" "" $override)) "mode" "api" "listener" "api-bindings" "prefix" $entryPrefix "source" $source "identityHeader" (ternary "authorization-neurwerk" "authorization" (eq $source "override")) -}}
+{{- if $chatAlias }}{{ $_ := set $entry "chatAlias" "/self-hosted/api" }}{{ end -}}
+{{- $apiEntries = append $apiEntries $entry -}}
 {{- end -}}
 {{- end -}}
 {{- $_ := set $binding "apiEntries" $apiEntries -}}
 {{- $effective = append $effective $binding -}}
 {{- end -}}
 {{- end -}}
+{{- if and $selfHosted.enabled (not $chatFound) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
 {{- if gt (len $hosts) 62 }}{{ fail "inspection supports at most 62 providers: Gateway API allows 64 listeners, including API and forward-proxy" }}{{ end -}}
 {{- if gt (len $destinations) 256 }}{{ fail "aggregate model destinations exceed 256" }}{{ end -}}
 {{- $localTargets := dict -}}
@@ -290,6 +314,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- define "infra-agentgateway.aiRevision" -}}
 {{- if not (hasKey . "_gatewayRevision") -}}
 {{- $revision := dict "endpointAuthVersion" 1 "identityTelemetryVersion" 2 "admissionVersion" 6 "catalogVersion" 3 "bindings" (include "infra-agentgateway.aiBindings" . | fromJsonArray) "approvedOidcClients" .Values.aiGateway.approvedOidcClients "profiles" (.Files.Get "catalog/ai-profiles.yaml" | fromYaml) "models" (include "infra-agentgateway.effectiveModels" . | fromYamlArray) "mcp" (include "infra-agentgateway.effectiveMcpServers" . | fromYamlArray) -}}
+{{- if .Values.aiGateway.selfHosted.enabled }}{{ $_ := set $revision "native" (include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray) }}{{ end -}}
 {{- $_ := set . "_gatewayRevision" ($revision | toJson | sha256sum) -}}
 {{- end -}}
 {{- get . "_gatewayRevision" -}}

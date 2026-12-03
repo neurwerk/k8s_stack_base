@@ -16,6 +16,8 @@ data:
 {{- $kind := ternary "mcp" "llm" (eq $category "mcp-servers") }}
 {{- range index $catalog $category }}
 {{- range .destinations }}
+{{- /* Native destinations receive only explicitly assigned grants. */}}
+{{- if or (has "openai-audio-transcriptions-v1" .profile_ids) (has "docling-serve-v1" .profile_ids) }}{{ continue }}{{ end }}
 {{- $_ := set $permissions $kind (concat (get $permissions $kind) .required_permissions) }}
 {{- range .credential_modes }}
 {{- $_ := set $permissions $kind (concat (get $permissions $kind) .required_permissions) }}

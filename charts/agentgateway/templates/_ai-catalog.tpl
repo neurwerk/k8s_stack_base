@@ -14,6 +14,7 @@
 {{- $catalog := dict "schema_version" 3 "policy_revision" $revision "profiles" $profiles "self-hosted-api-providers" list "external-api-providers" list "external-subscription-providers" list "mcp-servers" list }}
 {{- $origin := printf "https://%s" .Values.infraAgentgatewayWrapper.hostname }}
 {{- $endpoints := dict }}{{- $destinationKeys := dict }}{{- $entryIds := dict }}
+{{- $projected := list }}
 {{- range $binding := $bindings }}
 {{- $_ := set $entryIds $binding.id true }}
 {{- $routes := list }}{{- $destinations := list }}
@@ -43,6 +44,9 @@
 {{- range $route := $routes }}{{ if has $route.provider_credential_source $model.credentialSources }}{{ $modelEndpoints = append $modelEndpoints $route.id }}{{ end }}{{ end }}
 {{- $destination := dict "id" $model.name "kind" "model" "display_name" $model.displayName "endpoint_ids" $modelEndpoints "profile_ids" $profileIds "required_permissions" (get $binding.modelBindings $model.name).required_permissions "credential_modes" $modes "provider_id" $binding.providerId }}
 {{- $destinations = append $destinations $destination }}{{- $_ := set $destinationKeys (printf "model:%s" $model.name) true }}
+{{- if and $.Values.aiGateway.selfHosted.enabled (eq $binding.id $.Values.aiGateway.selfHosted.chatBindingId) }}
+{{- $projected = append $projected $model.name }}
+{{- end }}
 {{- end }}
 {{- $owner := dict "id" $binding.id "provider_id" $binding.providerId "display_name" $binding.displayName "routes" $routes "destinations" $destinations }}
 {{/* Published configuration status does not establish runtime credential readiness. */}}
@@ -52,6 +56,24 @@
 {{- end }}
 {{- $_ := set $owner "global_credential_status" $globalStatus }}
 {{- $_ := set $catalog $binding.group (append (get $catalog $binding.group) $owner) }}
+{{- end }}
+{{- if .Values.aiGateway.selfHosted.enabled }}
+{{- $url := printf "%s/self-hosted/api/v1" $origin }}
+{{- range $binding := include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray }}
+{{- $id := printf "api-%s" $binding.id }}
+{{- $nativePath := ternary "/audio/transcriptions" "/document" (eq $binding.id "whisper") }}
+{{- $route := dict "id" $id "url" (printf "%s%s" $url $nativePath) "entry_mode" "api" "caller_auth_modes" (list "neurwerk_bearer" "oidc_bearer") "identity_header" "Authorization" "provider_credential_source" "none" }}
+{{- $_ := set $endpoints $id $route }}{{- $_ := set $entryIds $binding.id true }}
+{{- $profileIds := list $binding.profile }}
+{{- if eq $binding.id "whisper" }}{{ $profileIds = append $profileIds "openai-model-discovery-v1" }}{{ end }}
+{{- $destination := dict "id" $binding.destination "kind" "model" "display_name" $binding.label "endpoint_ids" (list $id) "profile_ids" $profileIds "required_permissions" $binding.requiredPermissions "credential_modes" (list (dict "source" "none" "required_permissions" list)) "provider_id" nil }}
+{{- $_ := set $destinationKeys (printf "model:%s" $binding.destination) true }}
+{{- $projected = append $projected $binding.destination }}
+{{- $_ := set $catalog "self-hosted-api-providers" (append (get $catalog "self-hosted-api-providers") (dict "id" $binding.id "provider_id" nil "display_name" $binding.label "routes" (list $route) "destinations" (list $destination))) }}
+{{- end }}
+{{- $route := dict "id" "api-self-hosted" "url" $url "entry_mode" "api" "caller_auth_modes" (list "neurwerk_bearer" "oidc_bearer") "identity_header" "Authorization" "provider_credential_source" "none" "projection_destination_ids" ($projected | sortAlpha) }}
+{{- $_ := set $endpoints "api-self-hosted" $route }}{{- $_ := set $entryIds "self-hosted" true }}
+{{- $_ := set $catalog "self-hosted-api-providers" (append (get $catalog "self-hosted-api-providers") (dict "id" "self-hosted" "provider_id" nil "display_name" "Self-hosted API" "routes" (list $route) "destinations" list)) }}
 {{- end }}
 {{- $mcp := index .Values "mcp-servers" }}
 {{- if and $mcp.enabled .Values.externalGateway.enabled }}
@@ -69,7 +91,8 @@
 {{- end }}
 {{- end }}
 {{- end }}
-{{- if or (gt (len $endpoints) 256) (gt (len $destinationKeys) 500) (gt (len $profiles) 128) }}{{ fail "effective gateway catalog exceeds limits: 256 unique endpoints, 500 destinations, 128 profiles" }}{{ end }}
+{{- $providerCount := add (len (get $catalog "self-hosted-api-providers")) (len (get $catalog "external-api-providers")) (len (get $catalog "external-subscription-providers")) }}
+{{- if or (gt $providerCount 256) (gt (len $endpoints) 256) (gt (len $destinationKeys) 500) (gt (len $profiles) 128) }}{{ fail "effective gateway catalog exceeds limits: 256 providers, 256 unique endpoints, 500 destinations, 128 profiles" }}{{ end }}
 {{- $_ := set $catalog "catalog_revision" (sha256sum (toJson $catalog)) }}
 {{- if gt (len (toJson $catalog)) 1048576 }}{{ fail "gateway catalog exceeds 1 MiB document limit" }}{{ end }}
 {{- $catalog | toJson -}}

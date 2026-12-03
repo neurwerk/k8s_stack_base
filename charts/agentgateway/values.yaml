@@ -87,6 +87,22 @@ aiGateway:
   # Empty, omitted, or null approvals deny product access. Approved clients
   # require the agentgateway audience as well as the user's own permissions.
   approvedOidcClients: [] # [{clientId: example-addon, bindings: [example-api]}]
+  selfHosted:
+    # Opt in after compatible catalog readers and native credential delivery are ready.
+    enabled: false
+    # Alias one existing local Chat API binding at /self-hosted/api/v1.
+    chatBindingId: ""
+    transcription:
+      enabled: false
+      upstreamURL: ""
+      upstreamModel: ""
+      maxFileBytes: 26214400
+      maxRequestBytes: 27262976
+      # Runtime only; caller authentication still uses the platform bearer.
+      runtimeSecretRef: {name: agentgateway-whisper-runtime, key: api-key}
+    document:
+      enabled: false
+      runtimeSecretRef: {name: agentgateway-docling-runtime, key: api-key}
   proxy:
     enabled: false
     hostname: ""
@@ -180,6 +196,11 @@ docling:
   enabled: false
   mode: internal
   syncWaitSeconds: 360
+documentAttachments:
+  fileBytes: 20971520
+  totalBytes: 41943040
+  count: 5
+  pages: 2
 
 # ── Guardrails ────────────────────────────────────────────────────────────────
 # All guardrails are handled by the extProc LLM Policy Engine

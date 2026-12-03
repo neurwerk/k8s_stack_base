@@ -1,0 +1,60 @@
+{{- if .Values.docling.gateway.enabled }}
+{{- $roles := list "llm:invoke" "model:self-hosted/docling-standard:invoke" }}
+{{- if not (has (last $roles) (include "keycloak-agentgateway.effectiveRoles" . | fromYamlArray)) }}
+{{- fail "Docling gateway mode requires the Docling invocation role" }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: auth-keycloak-extproc-docling-oidc-job
+  namespace: auth-keycloak
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-2"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: auth-keycloak-agentgateway-oidc-job
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: OnFailure
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: configure
+          image: {{ .Values.k8sTools.image | quote }}
+          command: [upsert-scoped-service-client]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          env:
+            - name: KC_INTERNAL_URL
+              value: http://auth-keycloak-keycloak-service.auth-keycloak.svc.cluster.local
+            - name: KC_ADMIN_USER
+              value: {{ required "authKeycloak.adminUser is required" .Values.authKeycloak.adminUser | quote }}
+            - name: KC_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: auth-keycloak-secret, key: adminPassword}
+            - name: KC_REALM
+              value: {{ required "authKeycloak.realm is required" .Values.authKeycloak.realm | quote }}
+            - name: KC_CLIENT_ID
+              value: extproc-docling
+            - name: KC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef: {name: extproc-docling-oidc-secret, key: clientSecret}
+            - name: KC_CLIENT_AUDIENCES
+              value: '["agentgateway"]'
+            - name: KC_GATEWAY_ROLE_SCOPE
+              value: {{ $roles | toJson | quote }}
+            - name: KC_CLIENT_APPROVAL
+              value: {{ dict "clientId" "extproc-docling" "realmRoles" list "gatewayPermissions" $roles "audiences" (list "agentgateway") | toJson | quote }}
+{{- end }}

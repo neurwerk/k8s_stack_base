@@ -204,6 +204,41 @@ class ApprovedOidcTests(unittest.TestCase):
             with self.subTest(client=client, path=path):
                 self.assertFalse(self.admitted(client=client, path=path))
 
+        values = copy.deepcopy(self.values)
+        values["aiGateway"]["selfHosted"] = {
+            "enabled": True, "chatBindingId": "local",
+            "transcription": {"enabled": True, "upstreamURL": "https://whisper.example.test",
+                              "upstreamModel": "runtime/whisper"},
+        }
+        values["aiGateway"]["approvedOidcClients"].append(
+            {"clientId": "addon-speech", "bindings": ["self-hosted"]})
+        whisper_grant = "model:self-hosted/stt-general:invoke"
+        values["authKeycloak"]["agentgatewayClientRoles"].append(whisper_grant)
+        rendered = render("agentgateway", values)
+        for policy, path, method, client, grants, expected in [
+            ("local", "/bindings/local/v1/chat/completions", "POST", "addon-two", self.roles, True),
+            ("local", "/self-hosted/api/v1/chat/completions", "POST", "addon-two", self.roles, True),
+            ("local", "/self-hosted/api/v1/chat/completions", "POST", "addon-speech", self.roles, False),
+            ("native-whisper", "/self-hosted/api/v1/audio/transcriptions", "POST", "addon-two", [*self.roles, whisper_grant], False),
+            ("native-whisper", "/self-hosted/api/v1/audio/transcriptions", "POST", "addon-speech", self.roles, False),
+            ("native-whisper", "/self-hosted/api/v1/audio/transcriptions", "POST", "addon-speech", [*self.roles, whisper_grant], True),
+            ("native-whisper", "/self-hosted/api/v1/audio/transcriptions", "GET", "addon-speech", [*self.roles, whisper_grant], False),
+        ]:
+            with self.subTest(policy=policy, path=path, method=method, client=client, grants=grants):
+                name = "ai-local-api-processing" if policy == "local" else "ai-native-whisper-processing"
+                traffic = resource(rendered, "AgentgatewayPolicy", name)["spec"]["traffic"]
+                expression = traffic["authorization"]["policy"]["matchExpressions"][0]
+                identity = {
+                    "contract_version": 1, "entry_mode": "api", "principal_id": "test-user",
+                    "permissions": grants, "policy_revision": re.search(
+                        r'policy_revision == "([a-f0-9]+)"', expression).group(1),
+                    "path": path, "method": method, "provider_headers": [],
+                    "provider_credential_source": "none",
+                }
+                context = {"jwt": {"sub": "test-user", "azp": client, "aud": "agentgateway"},
+                           "metadata": {"neurwerk_identity": identity}}
+                self.assertEqual(self.evaluate(expression, context), expected)
+
     def test_client_audience_and_permissions_fail_closed(self):
         for claims in [{"client": "unapproved"}, {"client": ""}, {"azp": None},
                        {"audience": "addon-browser"}, {"audience": ["addon-browser"]},
