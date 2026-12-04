@@ -4,6 +4,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 
+{{- define "infra-agentgateway.validateBindingUpstream" -}}
+{{- $url := .url -}}
+{{- if or (not (kindIs "string" $url)) (not (regexMatch `^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?(/[A-Za-z0-9._~/-]*)?$` $url)) -}}
+{{- fail (printf "%s upstreamURL must be a fixed HTTP(S) URL without credentials, query or fragment" .field) -}}
+{{- end -}}
+{{- $parsed := urlParse $url -}}
+{{- $host := first (splitList ":" $parsed.host) -}}
+{{- $private := regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$` $host -}}
+{{- if and (contains ":" $parsed.host) (gt (int (last (splitList ":" $parsed.host))) 65535) -}}
+{{- fail (printf "%s upstream port must be at most 65535" .field) -}}
+{{- end -}}
+{{- if or (eq $host "localhost") (hasSuffix ".localhost" $host) (and (regexMatch `^[0-9.]+$` $host) (not (and .local $private))) -}}
+{{- fail (printf "%s upstreamURL requires an approved DNS host or an explicit private local address" .field) -}}
+{{- end -}}
+{{- if and .privateHttp (eq $parsed.scheme "http") (not $private) -}}
+{{- fail (printf "%s upstreamURL requires an explicit private IPv4 address for HTTP" .field) -}}
+{{- end -}}
+{{- $parsed | toJson -}}
+{{- end -}}
+
 {{/* Validated effective bindings feed native routing, v6 admission and Studio. */}}
 {{- define "infra-agentgateway.aiBindings" -}}
 {{- if not (hasKey . "_gatewayBindings") -}}
@@ -116,10 +136,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if not (has (printf "provider:%s:global-use" $binding.providerId) $roles) }}{{ fail "global binding requires its provider global-use role" }}{{ end -}}
 {{- else if hasKey $binding "authSecret" -}}{{ fail "authSecret requires global in credentialSources" }}{{ end -}}
 {{- $url := $binding.upstreamURL | default "" -}}
-{{- if not (regexMatch `^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?(/[A-Za-z0-9._~/-]*)?$` $url) }}{{ fail "binding upstreamURL must be a fixed HTTP(S) URL without credentials, query or fragment" }}{{ end -}}
-{{- $parsed := urlParse $url -}}{{- $host := first (splitList ":" $parsed.host) -}}
-{{- if and (contains ":" $parsed.host) (gt (int (last (splitList ":" $parsed.host))) 65535) }}{{ fail "binding upstream port must be at most 65535" }}{{ end -}}
-{{- if or (eq $host "localhost") (hasSuffix ".localhost" $host) (and (regexMatch `^[0-9.]+$` $host) (not (and $binding.local (regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)` $host)))) }}{{ fail "binding upstreamURL requires an approved DNS host or an explicit private local address" }}{{ end -}}
+{{- $parsed := include "infra-agentgateway.validateBindingUpstream" (dict "url" $url "local" $binding.local "field" "binding") | fromJson -}}
+{{- $host := first (splitList ":" $parsed.host) -}}
 {{- if and (not $binding.local) (ne $parsed.scheme "https") }}{{ fail "provider credentials require verified upstream HTTPS" }}{{ end -}}
 {{- $authority := $parsed.host -}}
 {{- if or (and (eq $parsed.scheme "https") (hasSuffix ":443" $authority)) (and (eq $parsed.scheme "http") (hasSuffix ":80" $authority)) }}{{ $authority = $host }}{{ end -}}
@@ -185,11 +203,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $streamFix = $model.normalizeStreamCreated -}}
 {{- end -}}
 {{- if hasKey $model "upstreamURL" -}}
-{{- $target := $model.upstreamURL -}}
-{{- if or (not (kindIs "string" $target)) (not (regexMatch `^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?/?$` $target)) }}{{ fail "chat model upstreamURL must be a fixed HTTP(S) origin" }}{{ end -}}
-{{- $parsedTarget := urlParse $target -}}
-{{- $targetHost := first (splitList ":" $parsedTarget.host) -}}
-{{- if or (eq $targetHost "localhost") (hasSuffix ".localhost" $targetHost) (and (contains ":" $parsedTarget.host) (gt (int (last (splitList ":" $parsedTarget.host))) 65535)) (and (eq $parsedTarget.scheme "http") (not (regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$` $targetHost))) }}{{ fail "chat model upstreamURL requires a verified HTTPS host or explicit private HTTP IPv4 address" }}{{ end -}}
+{{- $_ := include "infra-agentgateway.validateBindingUpstream" (dict "url" $model.upstreamURL "local" $binding.local "privateHttp" true "field" "chat model") -}}
 {{- end -}}
 {{- if hasKey $model "runtimeSecretRef" -}}
 {{- $ref := $model.runtimeSecretRef -}}

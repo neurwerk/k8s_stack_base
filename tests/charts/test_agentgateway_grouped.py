@@ -471,10 +471,15 @@ class GroupedGatewayTests(unittest.TestCase):
             runtimeSecretRef={"name": "diarization-test", "key": "api-key"},
         )
         values["aiGateway"]["selfHosted"]["runtimes"] = runtimes
-        models = ["llm-general", "vlm-general", "vlm-documents", "vlm-images"]
+        models = {
+            "llm-general": "http://10.0.0.20:8080/v1",
+            "vlm-general": "https://vlm-general.example.test/v1",
+            "vlm-documents": "https://vlm-documents.example.test:8443/api/v1/",
+            "vlm-images": "https://vlm-images.example.test",
+        }
         binding = values["self-hosted-api-providers"][0]
-        binding["models"] += [{"name": ident, "upstreamModel": f"runtime/{ident}",
-                               "upstreamURL": f"https://{ident}.example.test"} for ident in models]
+        binding["models"] += [{"name": ident, "upstreamModel": f"runtime/{ident}", "upstreamURL": url}
+                              for ident, url in models.items()]
         native_ids = {f"self-hosted/{ident.removesuffix('-extract').removesuffix('-predict')}"
                       for ident in runtimes}
         values["authKeycloak"]["agentgatewayClientRoles"] += [
@@ -491,7 +496,19 @@ class GroupedGatewayTests(unittest.TestCase):
         bases = {item["spec"]["baseURL"] for item in documents(rendered)
                  if item["kind"] == "AgentgatewayModel" and item["spec"].get("visibility") == "Internal"
                  and any(ref["name"] == "ai-local-api" for ref in item["spec"]["parentRefs"])}
-        self.assertTrue({f"https://{ident}.example.test" for ident in models} <= bases)
+        self.assertTrue(set(models.values()) <= bases)
+        for override, error in [
+            ({"upstreamURL": "https://127.0.0.1/v1"}, "approved DNS host or an explicit private local address"),
+            ({"upstreamURL": "https://model.example.test/v1?token=synthetic"}, "without credentials, query or fragment"),
+            ({"upstreamURL": "http://10.0.0.20/v1", "runtimeSecretRef": {"name": "example-model", "key": "api-key"}},
+             "runtimeSecretRef requires exactly name and key and verified HTTPS"),
+        ]:
+            with self.subTest(model_override=override):
+                invalid = copy.deepcopy(values)
+                invalid["self-hosted-api-providers"][0]["models"][-1].update(override)
+                rejected = render("agentgateway", invalid, check=False)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn(error, rejected.stderr)
         for ident, operation, path, upstream in cases:
             with self.subTest(operation=operation, destination=ident):
                 name = f"ai-native-{ident}"
