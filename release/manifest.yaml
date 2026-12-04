@@ -428,7 +428,7 @@ spec:
       appVersion: 0.12.0
     - path: charts/keycloak/oidc/agentgateway
       name: agentgateway
-      version: 2.0.3
+      version: 2.0.4
       appVersion: '1.0'
     - path: charts/keycloak/oidc/keycloak-api-key-bridge
       name: keycloak-api-key-bridge

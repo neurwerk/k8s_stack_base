@@ -20,6 +20,7 @@ spec:
     metadata:
       labels:
         app: auth-keycloak-agentgateway-oidc-job
+        app.kubernetes.io/component: configuration
     spec:
       automountServiceAccountToken: false
       restartPolicy: OnFailure
