@@ -95,9 +95,18 @@ class DoclingTests(unittest.TestCase):
         migrated["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/docling-standard:invoke")
         migrated["docling"] = {"enabled": True, "gateway": {"registrationEnabled": True}}
         migrated["infraAgentgatewayWrapper"] = {"hostname": "gateway.example.test"}
+        migrated["monitorAgentgatewayExtproc"] = {"shutdownGraceSeconds": 420}
         staged_processor = render("agentgateway-extproc", migrated)
         self.assertIn("monitor-agentgateway-extproc-docling-secret", staged_processor.stdout)
         self.assertNotIn("extproc-docling-gateway-key", staged_processor.stdout)
+        staged_pod = resource(staged_processor, "Deployment")["spec"]["template"]
+        self.assertNotIn("neurwerk.com/docling-transport", staged_pod["metadata"]["labels"])
+        self.assertEqual(staged_pod["spec"]["terminationGracePeriodSeconds"], 450)
+        self.assertEqual(env_value(staged_processor, "EXTPROC_SHUTDOWN_GRACE_SECONDS"), "420")
+        direct_policy = "monitor-agentgateway-extproc-docling-direct"
+        gateway_policy = "monitor-agentgateway-extproc-docling-gateway"
+        direct_egress = resource(staged_processor, "NetworkPolicy", direct_policy)["spec"]
+        gateway_egress = resource(staged_processor, "NetworkPolicy", gateway_policy)["spec"]
         bridge = render("keycloak-api-key-bridge", migrated)
         registration = resource(bridge, "ConfigMap", "extproc-docling-gateway-grant")
         self.assertEqual(json.loads(registration["data"]["grant.json"])["permissions"],
@@ -116,14 +125,24 @@ class DoclingTests(unittest.TestCase):
         self.assertEqual(env_value(processor, "EXTPROC_NATIVE__ENABLED"), "true")
         self.assertEqual(env_value(processor, "EXTPROC_NATIVE__MAX_REQUEST_BYTES"), str(56 * 1024**2))
         self.assertNotIn("EXTPROC_DOCLING__CA_CERT", processor.stdout)
-        self.assertIn({
+        self.assertEqual(resource(processor, "NetworkPolicy", direct_policy)["spec"], direct_egress)
+        self.assertEqual(resource(processor, "NetworkPolicy", gateway_policy)["spec"], gateway_egress)
+        self.assertEqual(direct_egress["podSelector"]["matchExpressions"], [
+            {"key": "neurwerk.com/docling-transport", "operator": "DoesNotExist"},
+        ])
+        self.assertEqual(gateway_egress["podSelector"]["matchLabels"]["neurwerk.com/docling-transport"], "gateway")
+        self.assertEqual(gateway_egress["egress"], [{
             "to": [{
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
                 "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
             }],
             "ports": [{"port": 443, "protocol": "TCP"}],
-        }, resource(processor, "NetworkPolicy")["spec"]["egress"])
+        }])
+        common = resource(processor, "NetworkPolicy", "monitor-agentgateway-extproc-network-policy")
+        self.assertNotIn("kubernetes.io/metadata.name: docling", yaml.safe_dump(common))
         deployment = resource(processor, "Deployment")
+        self.assertEqual(deployment["spec"]["template"]["metadata"]["labels"]["neurwerk.com/docling-transport"],
+                         "gateway")
         env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
         gateway_key = next(item for item in env if item["name"] == "EXTPROC_DOCLING__GATEWAY_API_KEY")
         self.assertEqual(gateway_key["valueFrom"]["secretKeyRef"],

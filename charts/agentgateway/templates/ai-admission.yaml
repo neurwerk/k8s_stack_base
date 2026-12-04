@@ -12,7 +12,6 @@
 {{- end }}
 {{- end }}
 {{- if .Values.aiGateway.selfHosted.enabled }}
-{{- $apiEntries = append $apiEntries (dict "prefix" "/self-hosted/api" "source" "none" "identityHeader" "authorization" "credentialHeader" "") }}
 {{- $apiBindings = append $apiBindings (dict "id" "self-hosted") }}
 {{- end }}
 {{- $apiEntries = append $apiEntries (dict "prefix" "/mcp" "source" "none" "identityHeader" "authorization" "credentialHeader" "") }}

@@ -2,7 +2,6 @@
 {{- $hostname := required "external Gateway hostname is required" .Values.infraAgentgatewayWrapper.hostname }}
 {{- if eq $hostname "place.holder" }}{{ fail "place.holder cannot be used for an external Gateway" }}{{ end }}
 {{- $prefixes := list }}
-{{- if .Values.aiGateway.selfHosted.enabled }}{{ $prefixes = append $prefixes "/self-hosted/api" }}{{ end }}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
 {{- range $entry := $binding.apiEntries }}
 {{- $prefixes = append $prefixes $entry.prefix }}

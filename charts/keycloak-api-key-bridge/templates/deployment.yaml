@@ -15,6 +15,7 @@
 {{- range index $.Values $group | default list }}
 {{- if and .enabled .routes.api.enabled }}
 {{- $id := .id }}
+{{- if and $.Values.aiGateway.selfHosted.enabled (eq $id $.Values.aiGateway.selfHosted.chatBindingId) }}{{ continue }}{{ end }}
 {{- if hasKey $oidcBindings $id }}{{ fail "discovery binding IDs must be unique" }}{{ end }}
 {{- $clients := list }}
 {{- range $.Values.aiGateway.approvedOidcClients | default list }}

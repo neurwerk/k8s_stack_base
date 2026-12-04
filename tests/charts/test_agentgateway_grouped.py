@@ -361,13 +361,17 @@ class GroupedGatewayTests(unittest.TestCase):
 
     def test_discovery_scope_and_bridge_inputs(self):
         values = binding_values()
-        values["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/local/api"
+        values["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/self-hosted/api"
         values["aiGateway"]["selfHosted"] = {
             "enabled": True, "chatBindingId": "local",
             "transcription": {"enabled": True, "upstreamURL": "https://whisper.example.test",
                               "upstreamModel": "runtime/whisper"},
+            "document": {"enabled": True},
         }
-        values["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/stt-general:invoke")
+        values["docling"] = {"enabled": True}
+        values["authKeycloak"]["agentgatewayClientRoles"] += [
+            "model:self-hosted/stt-general:invoke", "model:self-hosted/docling-standard:invoke",
+        ]
         values["external-api-providers"][1]["enabled"] = False
         codex = {
             "id": "codex", "enabled": True, "providerId": "openai",
@@ -384,7 +388,14 @@ class GroupedGatewayTests(unittest.TestCase):
             {"clientId": "addon-three", "bindings": ["codex"]},
         ]
         rendered = render("agentgateway", values)
-        for binding, prefix in [("openai", "/bindings/openai"), ("local", "/local/api"),
+        self.assertNotIn("/local/api", rendered.stdout)
+        self.assertNotIn("ai-local-model-discovery", rendered.stdout)
+        old_mount = copy.deepcopy(values)
+        old_mount["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/local/api"
+        rejected = render("agentgateway", old_mount, check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("must set routes.api.path to /self-hosted/api or omit it", rejected.stderr)
+        for binding, prefix in [("openai", "/bindings/openai"),
                                  ("self-hosted", "/self-hosted/api"),
                                  ("codex", "/bindings/codex")]:
             route = resource(rendered, "HTTPRoute", f"ai-{binding}-model-discovery")
@@ -400,9 +411,15 @@ class GroupedGatewayTests(unittest.TestCase):
             self.assertNotIn("model:model/", expression)
         owners = {item["id"]: item for item in catalog(rendered)["self-hosted-api-providers"]}
         self.assertEqual([item["id"] for item in owners["local"]["destinations"]], ["local-chat"])
+        self.assertEqual(owners["local"]["routes"][0]["id"], "api-local")
+        self.assertTrue(owners["local"]["routes"][0]["url"].endswith("/self-hosted/api/v1/chat/completions"))
+        self.assertEqual(owners["local"]["destinations"][0]["endpoint_ids"], ["api-local"])
         self.assertEqual(owners["self-hosted"]["destinations"], [])
+        self.assertEqual(owners["self-hosted"]["routes"][0]["id"], "api-self-hosted")
+        self.assertTrue(owners["self-hosted"]["routes"][0]["url"].endswith("/self-hosted/api/v1"))
         self.assertEqual(owners["self-hosted"]["routes"][0]["projection_destination_ids"],
-                         ["local-chat", "self-hosted/stt-general"])
+                         ["local-chat", "self-hosted/docling-standard", "self-hosted/stt-general"])
+        self.assertEqual(len({route["url"] for entry in owners.values() for route in entry["routes"]}), 4)
         self.assertEqual([item["id"] for item in owners["whisper"]["destinations"]],
                          ["self-hosted/stt-general"])
         backend = resource(rendered, "AgentgatewayBackend", "ai-native-whisper")
@@ -414,7 +431,7 @@ class GroupedGatewayTests(unittest.TestCase):
         self.assertNotIn("model:self-hosted/stt-general:invoke", published["data"]["values.yaml"])
         bridge = render("keycloak-api-key-bridge", values)
         mapping = json.loads(env_value(bridge, "KEYCLOAK_API_KEY_BRIDGE_GATEWAY_CALLER_OIDC_CLIENTS_BY_BINDING"))
-        self.assertEqual(mapping, {"openai": ["addon-one"], "local": ["addon-two"], "openrouter": [],
+        self.assertEqual(mapping, {"openai": ["addon-one"], "openrouter": [],
                                    "self-hosted": ["addon-two"],
                                    "codex": ["addon-three"]})
         env = resource(bridge, "Deployment", "auth-keycloak-api-key-bridge-deployment")["spec"]["template"]["spec"]["containers"][0]["env"]
@@ -429,7 +446,7 @@ class GroupedGatewayTests(unittest.TestCase):
                 bridge = render("keycloak-api-key-bridge", values)
                 mapping = json.loads(env_value(
                     bridge, "KEYCLOAK_API_KEY_BRIDGE_GATEWAY_CALLER_OIDC_CLIENTS_BY_BINDING"))
-                self.assertEqual(mapping, {"openai": ["addon-one"], "local": ["addon-two"],
+                self.assertEqual(mapping, {"openai": ["addon-one"],
                                            "openrouter": [], "self-hosted": ["addon-two"]})
 
     def test_capacity_and_constant_shared_policy(self):
@@ -553,7 +570,6 @@ class CredentialModeTests(unittest.TestCase):
         for enabled in (False, True):
             values = binding_values()
             values["external-api-providers"][0]["localReroute"] = "local-chat"
-            values["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/local/api"
             values["aiGateway"]["selfHosted"] = {
                 "enabled": True, "chatBindingId": "local",
                 "transcription": {"enabled": True, "upstreamURL": "https://whisper.example.test",
@@ -566,7 +582,6 @@ class CredentialModeTests(unittest.TestCase):
             route = resource(rendered, "HTTPRoute", "ai-local-api")
             rule, = route["spec"]["rules"]
             self.assertEqual(rule["matches"], [
-                {"method": "POST", "path": {"type": "PathPrefix", "value": "/local/api"}},
                 {"method": "POST", "path": {"type": "PathPrefix", "value": "/self-hosted/api"}},
             ])
             self.assertEqual(rule["backendRefs"],
@@ -583,7 +598,7 @@ class CredentialModeTests(unittest.TestCase):
                     expression, = traffic["authorization"]["policy"]["matchExpressions"]
                     revision = re.search(r'policy_revision == "([a-f0-9]+)"', expression).group(1)
                     for method, path, allowed in (
-                        ("POST", "/local/api/v1/chat/completions", True),
+                        ("POST", "/local/api/v1/chat/completions", False),
                         ("POST", "/self-hosted/api/v1/chat/completions", True),
                         ("POST", "/self-hosted/api/v1/chat/completions/extra", False),
                         ("POST", "/self-hosted/api/v1/audio/transcriptions", False),
@@ -605,7 +620,7 @@ class CredentialModeTests(unittest.TestCase):
                         self.assertIs(models["local-chat"]["normalize_stream_created"], enabled)
                         context = metadata["request_context"]
                         self.assertIn('"/self-hosted/api"', context)
-                        self.assertIn('"/local/api"', context)
+                        self.assertNotIn('"/local/api"', context)
                     else:
                         self.assertIs(models["example-chat"]["normalize_stream_created"], False)
                         self.assertIs(targets["local-chat"]["normalize_stream_created"], enabled)

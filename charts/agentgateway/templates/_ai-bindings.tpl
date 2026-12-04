@@ -51,7 +51,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- else -}}
 {{- if not $.Values.externalGateway.enabled }}{{ fail "the self-hosted API requires externalGateway.enabled" }}{{ end -}}
 {{- $_ := set $ids "self-hosted" true -}}
-{{- $prefixes = append $prefixes "/self-hosted/api" -}}
+{{- $prefixes = append $prefixes "/local/api" -}}
 {{- range include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray -}}
 {{- $_ := set $ids .id true -}}
 {{- $_ := set $destinations .destination true -}}
@@ -210,6 +210,14 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if or (eq $binding.apiPath "/override") (hasPrefix "/override/" $binding.apiPath) (eq $binding.apiPath "/mcp") (hasPrefix "/mcp/" $binding.apiPath) }}{{ fail "binding API paths cannot use reserved /override or /mcp prefixes" }}{{ end -}}
 {{- $prefix = $binding.apiPath -}}
 {{- end -}}
+{{- if and $selfHosted.enabled (eq $binding.id $selfHosted.chatBindingId) -}}
+{{- if not (and $binding.api $binding.local (eq (toJson $binding.profiles) `["openai-chat-completions-v1"]`)) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat-only API binding" }}{{ end -}}
+{{- if and (hasKey $binding "apiPath") (ne $prefix "/self-hosted/api") }}{{ fail "the selected self-hosted Chat binding must set routes.api.path to /self-hosted/api or omit it" }}{{ end -}}
+{{- $prefix = "/self-hosted/api" -}}
+{{- $_ := set $binding "discovery" false -}}
+{{- $_ := set $binding "aggregateChat" true -}}
+{{- $chatFound = true -}}
+{{- end -}}
 {{- if $binding.api -}}
 {{- range $existing := $prefixes -}}
 {{- if or (eq $prefix $existing) (hasPrefix (printf "%s/" $existing) $prefix) (hasPrefix (printf "%s/" $prefix) $existing) }}{{ fail "binding API paths must not overlap" }}{{ end -}}
@@ -248,18 +256,12 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $_ := set $model "credentialSources" $effectiveModes -}}
 {{- end -}}
 {{- $apiEntries := list -}}
-{{- $chatAlias := and $selfHosted.enabled (eq $binding.id $selfHosted.chatBindingId) -}}
-{{- if $chatAlias -}}
-{{- if not (and $binding.api $binding.local (has "openai-chat-completions-v1" $binding.profiles)) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
-{{- $chatFound = true -}}
-{{- end -}}
 {{- if $binding.api -}}
 {{- range $source := $sources -}}
 {{- $override := and (eq $source "override") (not (has "openai-codex-responses-v1" $binding.profiles)) -}}
 {{- $name := ternary "api-override" "api" $override -}}
 {{- $entryPrefix := ternary (printf "/override%s" $prefix) $prefix $override -}}
 {{- $entry := dict "name" $name "id" (printf "api-%s%s" $id (ternary "-override" "" $override)) "mode" "api" "listener" "api-bindings" "prefix" $entryPrefix "source" $source "identityHeader" (ternary "authorization-neurwerk" "authorization" (eq $source "override")) -}}
-{{- if $chatAlias }}{{ $_ := set $entry "chatAlias" "/self-hosted/api" }}{{ end -}}
 {{- $apiEntries = append $apiEntries $entry -}}
 {{- end -}}
 {{- end -}}

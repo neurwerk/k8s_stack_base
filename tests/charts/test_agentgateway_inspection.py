@@ -216,7 +216,7 @@ class ApprovedOidcTests(unittest.TestCase):
         values["authKeycloak"]["agentgatewayClientRoles"].append(whisper_grant)
         rendered = render("agentgateway", values)
         for policy, path, method, client, grants, expected in [
-            ("local", "/bindings/local/v1/chat/completions", "POST", "addon-two", self.roles, True),
+            ("local", "/bindings/local/v1/chat/completions", "POST", "addon-two", self.roles, False),
             ("local", "/self-hosted/api/v1/chat/completions", "POST", "addon-two", self.roles, True),
             ("local", "/self-hosted/api/v1/chat/completions", "POST", "addon-speech", self.roles, False),
             ("native-whisper", "/self-hosted/api/v1/audio/transcriptions", "POST", "addon-two", [*self.roles, whisper_grant], False),

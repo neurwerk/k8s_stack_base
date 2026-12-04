@@ -90,7 +90,7 @@ aiGateway:
   selfHosted:
     # Opt in after compatible catalog readers and native credential delivery are ready.
     enabled: false
-    # Alias one existing local Chat API binding at /self-hosted/api/v1.
+    # Mount the selected existing Chat binding only at /self-hosted/api/v1.
     chatBindingId: ""
     transcription:
       enabled: false

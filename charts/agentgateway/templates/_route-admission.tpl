@@ -50,7 +50,7 @@
 "destination_kind": {{ $binding.kind | default "model" | toJson }},
 "provider_id": {{ $binding.providerId | toJson }}, "binding_id": {{ $binding.id | toJson }},
 {{- if and (eq .entry.mode "api") (ne ($binding.kind | default "model") "mcp") }}
- "api_path_prefix": {{ if and .entry.chatAlias (eq .operation.profile "openai-chat-completions-v1") }}(metadata.neurwerk_identity.path.startsWith({{ printf "%s/" .entry.chatAlias | toJson }}) ? {{ .entry.chatAlias | toJson }} : {{ .entry.prefix | toJson }}){{ else }}{{ .entry.prefix | toJson }}{{ end }},
+ "api_path_prefix": {{ .entry.prefix | toJson }},
 {{- end }}
 "protocol_profile": {{ .operation.profile | toJson }}, "operation_id": {{ .operation.id | toJson }},
 "provider_credential_source": ({{ include "infra-agentgateway.routeCredentialSource" $binding }}),
@@ -64,7 +64,6 @@ metadata.neurwerk_identity.provider_credential_source
 {{- define "infra-agentgateway.routeOperationCondition" -}}
 {{- $paths := list -}}
 {{- range $path := ternary (.operation.proxyPaths | default .operation.paths) .operation.paths (eq .entry.mode "forward_proxy") -}}
-{{- if and $.entry.chatAlias (eq $.operation.profile "openai-chat-completions-v1") }}{{ $paths = append $paths (printf "%s%s" $.entry.chatAlias $path) }}{{ end -}}
 {{- if eq $.entry.mode "api" }}{{ $path = printf "%s%s" $.entry.prefix $path }}{{ end -}}
 {{- $paths = append $paths $path -}}
 {{- end -}}

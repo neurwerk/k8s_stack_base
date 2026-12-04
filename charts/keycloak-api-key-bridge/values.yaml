@@ -21,6 +21,7 @@ authKeycloak:
 aiGateway:
   selfHosted:
     enabled: false
+    chatBindingId: ""
   approvedOidcClients: []
 docling:
   gateway:

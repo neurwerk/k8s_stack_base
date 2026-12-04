@@ -66,6 +66,9 @@ spec:
         app.kubernetes.io/name: monitor-agentgateway-extproc
         app.kubernetes.io/instance: monitor-agentgateway-extproc
         app.kubernetes.io/part-of: monitor-agentgateway-extproc
+        {{- if $gatewayDocling }}
+        neurwerk.com/docling-transport: gateway
+        {{- end }}
       annotations:
         checksum/config: {{ .Values.monitorAgentgatewayExtproc.engine.url | sha256sum }}
     spec:

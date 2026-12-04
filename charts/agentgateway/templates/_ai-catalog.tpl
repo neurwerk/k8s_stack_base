@@ -22,7 +22,8 @@
 {{- $_ := required "API catalog endpoints require infraAgentgatewayWrapper.hostname" $.Values.infraAgentgatewayWrapper.hostname }}
 {{- range $entry := $binding.apiEntries }}
 {{- $id := $entry.id }}
-{{- $route := dict "id" $id "url" (printf "%s%s/v1" $origin $entry.prefix) "entry_mode" "api" "caller_auth_modes" (list "neurwerk_bearer" "oidc_bearer") "identity_header" (ternary "Authorization-Neurwerk" "Authorization" (eq $entry.source "override")) "provider_credential_source" $entry.source }}
+{{- $path := printf "%s/v1%s" $entry.prefix (ternary "/chat/completions" "" ($binding.aggregateChat | default false)) }}
+{{- $route := dict "id" $id "url" (printf "%s%s" $origin $path) "entry_mode" "api" "caller_auth_modes" (list "neurwerk_bearer" "oidc_bearer") "identity_header" (ternary "Authorization-Neurwerk" "Authorization" (eq $entry.source "override")) "provider_credential_source" $entry.source }}
 {{- $routes = append $routes $route }}{{- $_ := set $endpoints $id $route }}
 {{- end }}
 {{- end }}
@@ -39,12 +40,12 @@
 {{- $modes = append $modes (dict "source" $source "required_permissions" $permissions) }}
 {{- end }}
 {{- $profileIds := $binding.profiles }}
-{{- if $binding.discovery }}{{ $profileIds = append $profileIds "openai-model-discovery-v1" }}{{ end }}
+{{- if or $binding.discovery $binding.aggregateChat }}{{ $profileIds = append $profileIds "openai-model-discovery-v1" }}{{ end }}
 {{- $modelEndpoints := list }}
 {{- range $route := $routes }}{{ if has $route.provider_credential_source $model.credentialSources }}{{ $modelEndpoints = append $modelEndpoints $route.id }}{{ end }}{{ end }}
 {{- $destination := dict "id" $model.name "kind" "model" "display_name" $model.displayName "endpoint_ids" $modelEndpoints "profile_ids" $profileIds "required_permissions" (get $binding.modelBindings $model.name).required_permissions "credential_modes" $modes "provider_id" $binding.providerId }}
 {{- $destinations = append $destinations $destination }}{{- $_ := set $destinationKeys (printf "model:%s" $model.name) true }}
-{{- if and $.Values.aiGateway.selfHosted.enabled (eq $binding.id $.Values.aiGateway.selfHosted.chatBindingId) }}
+{{- if $binding.aggregateChat }}
 {{- $projected = append $projected $model.name }}
 {{- end }}
 {{- end }}

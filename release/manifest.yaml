@@ -132,11 +132,19 @@ spec:
       reason: Optional Whisper backend credential delivery. Provision only a copy of the existing transcription
         runtime key before enabling the native route.
       chartPrefixes: []
+      prerequisites:
+      - name: openbao-stack-setup
+        version: 0.8.16
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
     - path: releases/agentgateway/native-secret-sync/docling
       status: included
       reason: Optional Docling backend and managed caller credential delivery. Preserve the native runtime
         key and prepare the scoped caller grant and verifier before activation.
       chartPrefixes: []
+      prerequisites:
+      - name: openbao-stack-setup
+        version: 0.8.16
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
     - path: releases/docling/image-inspection-secret-sync
       status: included
       reason: Optional private image-reader credential delivery; provision the runtime and API key before
