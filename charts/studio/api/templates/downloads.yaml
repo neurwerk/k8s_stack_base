@@ -1,0 +1,11 @@
+{{- with .Values.frontendStudio.api.downloads }}
+{{- $catalog := mustToJson . }}
+{{- if gt (len $catalog) 122880 }}{{ fail "Studio download catalog exceeds 120 KiB for the API environment" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-studio-downloads
+  namespace: {{ $.Release.Namespace }}
+data:
+  entries.json: {{ $catalog | quote }}
+{{- end }}
