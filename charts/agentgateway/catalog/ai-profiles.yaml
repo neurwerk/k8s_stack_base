@@ -44,7 +44,7 @@ silero-audio-timestamps-v1:
 nemotron-diarization-stream-v1:
   revision: "1"
   operations:
-    - {id: audio-diarization-stream, support: unknown, restoration_scope: none, limitations: ["Authenticated WebSocket; one assigned application principal."]}
+    - {id: audio-diarization-stream, support: unknown, restoration_scope: none, limitations: ["Authenticated WebSocket upgrade only."]}
   limitations: ["Native stateful frames are forwarded to one worker."]
 kserve-ner-v1:
   revision: "1"

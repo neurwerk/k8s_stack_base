@@ -158,6 +158,8 @@
                     "allowHttp": {"type": "boolean"},
                     "caConfigMap": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
                     "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
+                    "gatewayRuntimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
+                    "sessionOwnership": {"const": "gateway-principal"},
                     "upstreamModel": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$"},
                     "recipe": {"enum": ["kokoro", "chatterbox"]},
                     "principalId": {"type": "string", "maxLength": 36}

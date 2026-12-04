@@ -3,8 +3,13 @@
 {{- $name := printf "ai-native-%s" $binding.id }}
 {{- $identity := include "infra-agentgateway.routeIdentityAuthorization" (dict "root" $ "binding" (dict "id" "self-hosted") "entry" (dict "mode" "api")) }}
 {{- $permission := printf `(%s) && metadata.neurwerk_identity.provider_credential_source == "none" && %s.all(p, p in metadata.neurwerk_identity.permissions)` $identity ($binding.requiredPermissions | toJson) }}
-{{- if $binding.principalId }}
-{{- $permission = printf `(%s) && metadata.neurwerk_identity.credential_kind == "managed" && metadata.neurwerk_identity.principal_id == %q` $permission $binding.principalId }}
+{{- $ownerAware := eq ($binding.sessionOwnership | default "") "gateway-principal" }}
+{{- if eq $binding.id "diarization-general" }}
+{{- $caller := include "infra-agentgateway.diarizationCaller" (dict "settings" $binding "identity" "metadata.neurwerk_identity") }}
+{{- $permission = printf "(%s) && %s" $permission $caller }}
+{{- if $ownerAware }}
+{{- $permission = printf "%s && metadata.neurwerk_identity.principal_id.matches(%q)" $permission (include "infra-agentgateway.diarizationUUID" $) }}
+{{- end }}
 {{- end }}
 {{- $conditions := list }}
 ---
@@ -113,7 +118,12 @@ spec:
     # the request. Its local refusal must keep the original marker.
     transformation:
       request:
-        remove: [x-neurwerk-native-admission]
+        remove: [x-neurwerk-native-admission{{ if and (eq $binding.id "diarization-general") (not $ownerAware) }}, x-neurwerk-diarization-owner{{ end }}]
+        {{- if $ownerAware }}
+        set:
+          - name: x-neurwerk-diarization-owner
+            value: 'metadata.neurwerk_identity.principal_id'
+        {{- end }}
       response:
         remove: [x-neurwerk-native-admission]
     {{- if $binding.tls }}

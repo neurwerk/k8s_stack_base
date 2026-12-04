@@ -43,7 +43,8 @@
 {{- $profile := "" -}}
 {{- $operations := list -}}
 {{- $maxBytes := 1048576 -}}
-{{- if and (ne $id "diarization-general") (hasKey $settings "principalId") }}{{ fail "principalId is reserved for diarization-general" }}{{ end -}}
+{{- $runtimeSecretRef := $settings.runtimeSecretRef -}}
+{{- if and (ne $id "diarization-general") (or (hasKey $settings "principalId") (hasKey $settings "sessionOwnership") (hasKey $settings "gatewayRuntimeSecretRef")) }}{{ fail "session ownership settings are reserved for diarization-general" }}{{ end -}}
 {{- if and (ne $id "tts-german") (or (hasKey $settings "recipe") (hasKey $settings "upstreamModel")) }}{{ fail "recipe and upstreamModel are reserved for tts-german" }}{{ end -}}
 {{- if eq $id "tts-german" -}}
 {{- if not (has $settings.recipe (list "kokoro" "chatterbox")) }}{{ fail "tts-german requires recipe kokoro or chatterbox" }}{{ end -}}
@@ -61,9 +62,17 @@
 {{- else if eq $id "diarization-general" -}}
 {{- $label = "Speaker diarization" -}}
 {{- $profile = "nemotron-diarization-stream-v1" -}}
-{{- if not (regexMatch `^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$` ($settings.principalId | default "")) }}{{ fail "diarization requires one managed service-account principal UUID" }}{{ end -}}
-{{- if not $settings.runtimeSecretRef }}{{ fail "diarization requires a runtime bearer Secret reference" }}{{ end -}}
-{{- $operation = dict "method" "GET" "id" "audio-diarization-stream" "path" "/audio/diarization/stream" "upstreamPath" "/v1/diarization/stream" "websocket" true -}}
+{{- $ownerAware := eq ($settings.sessionOwnership | default "") "gateway-principal" -}}
+{{- if or $settings.principalId (not $ownerAware) -}}
+{{- if not (regexMatch (include "infra-agentgateway.diarizationUUID" .) ($settings.principalId | default "")) }}{{ fail "diarization requires a valid managed service-account principal UUID when configured in owner-aware mode, or always in legacy mode" }}{{ end -}}
+{{- end -}}
+{{- if $ownerAware -}}
+{{- if or $runtimeSecretRef (not $settings.gatewayRuntimeSecretRef) (not (hasPrefix "https://" $settings.upstreamURL)) }}{{ fail "gateway-principal diarization requires HTTPS and gatewayRuntimeSecretRef instead of the legacy runtimeSecretRef" }}{{ end -}}
+{{- $runtimeSecretRef = $settings.gatewayRuntimeSecretRef -}}
+{{- else if or (not $runtimeSecretRef) (hasKey $settings "gatewayRuntimeSecretRef") -}}
+{{- fail "legacy diarization requires runtimeSecretRef and does not accept gatewayRuntimeSecretRef" -}}
+{{- end -}}
+{{- $operation = dict "method" "GET" "id" "audio-diarization-stream" "path" "/audio/diarization/stream" "upstreamPath" (ternary "/v1/diarization/gateway/stream" "/v1/diarization/stream" $ownerAware) "websocket" true -}}
 {{- else -}}
 {{- $predict := hasSuffix "-predict" $id -}}
 {{- $verb := ternary "predict" "extract" $predict -}}
@@ -78,8 +87,8 @@
   "id" $id "owner" $owner "label" $label "destination" (printf "self-hosted/%s" $owner)
   "profile" $profile "credentialHeader" "authorization" "fixedAddress" true
   "upstreamURL" $settings.upstreamURL "address" $settings.address "allowHttp" $settings.allowHttp
-  "caConfigMap" $settings.caConfigMap "principalId" $settings.principalId
-  "upstreamModel" ($settings.upstreamModel | default (ternary "tts-german" "" (eq $id "tts-german"))) "runtimeSecretRef" $settings.runtimeSecretRef
+  "caConfigMap" $settings.caConfigMap "principalId" $settings.principalId "sessionOwnership" $settings.sessionOwnership
+  "upstreamModel" ($settings.upstreamModel | default (ternary "tts-german" "" (eq $id "tts-german"))) "runtimeSecretRef" $runtimeSecretRef
   "limits" (dict "max_request_bytes" $maxBytes "max_file_bytes" (min 26214400 $maxBytes) "max_total_file_bytes" (min 26214400 $maxBytes))
   "operations" (prepend $operations $operation)) -}}
 {{- end -}}
@@ -106,6 +115,27 @@
 {{- $_ := set $binding "requiredPermissions" (list "llm:invoke" (printf "model:%s:invoke" $binding.destination)) -}}
 {{- end -}}
 {{- $bindings | toJson -}}
+{{- end -}}
+
+{{- define "infra-agentgateway.diarizationUUID" -}}
+^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$
+{{- end -}}
+
+{{- define "infra-agentgateway.diarizationCaller" -}}
+{{- $managed := "false" -}}
+{{- if .settings.principalId -}}
+{{- $managed = printf `(%s.credential_kind == "managed" && %s.principal_id == %q)` .identity .identity .settings.principalId -}}
+{{- end -}}
+{{- if eq (.settings.sessionOwnership | default "") "gateway-principal" -}}
+{{- $uuid := include "infra-agentgateway.diarizationUUID" . | toJson -}}
+((has(jwt.sub) && jwt.sub.matches({{ $uuid }}) && has(jwt.sid) && type(jwt.sid) == string && jwt.sid.matches({{ $uuid }}) &&
+  !has(jwt.client_id) && !has(jwt.clientId) &&
+  (!has(jwt.preferred_username) || !jwt.preferred_username.startsWith("service-account-"))) ||
+ (!has(jwt.sub) && {{ .identity }}.principal_id.matches({{ $uuid }}) &&
+  ({{ .identity }}.credential_kind == "personal" || {{ $managed }})))
+{{- else -}}
+(!has(jwt.sub) && {{ $managed }})
+{{- end -}}
 {{- end -}}
 
 {{- define "infra-agentgateway.nativeOperationCondition" -}}

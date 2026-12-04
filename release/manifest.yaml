@@ -318,7 +318,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.10.0
+      version: 5.11.0
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
@@ -338,8 +338,8 @@ spec:
       appVersion: 0.12.0
     - path: charts/agentgateway-extproc
       name: agentgateway-extproc
-      version: 2.4.1
-      appVersion: 0.25.1
+      version: 2.4.2
+      appVersion: 0.25.2
     - path: charts/cert-manager/approval-policy
       name: infra-cert-manager-approval-policy
       version: 1.2.10
@@ -470,7 +470,7 @@ spec:
           sha256: 5ee4dc1695ec4784544a5d667530ad86bc89743031ec4e900652cb94bbd788aa
     - path: charts/langfuse
       name: monitor-langfuse
-      version: 2.0.43
+      version: 2.0.44
       appVersion: 4.28.1
       dependencyLock:
         digest: sha256:68156b8f74aa153f2e33eb76f6ac11e9277c1a8fe8073c3f37da8834a97292cc
@@ -922,7 +922,7 @@ spec:
       eligibility: included
       origins:
       - charts/kube-prometheus-stack/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.1@sha256:99b928f3207f54edfaaa811849ebe63026a9c8057e7eb8a77639d54d4c1cd347
+    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.2@sha256:8d74a60d93649cad88fccf18e2c1a6e330ec1a2f4c492dd80a08fb9b03939481
       pinned: true
       eligibility: included
       origins:
