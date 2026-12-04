@@ -96,3 +96,21 @@ class ExternalSecretsRbacTests(unittest.TestCase):
             "catalog": {"presets": {"context7": {"enabled": True}}},
         }}
         self.assert_reader_grants(documents(render("agentgateway", values)))
+
+    def test_kokoro_gliner_deliver_only_their_own_keys(self):
+        package = ROOT / "releases/agentgateway/native-secret-sync/kokoro-gliner"
+        result = subprocess.check_output(["kustomize", "build", str(package)], text=True)
+        deliveries = list(yaml.safe_load_all(result))
+        names = {f"agentgateway-{alias}-runtime": alias for alias in ("tts-german", "ner-multilingual")}
+        self.assertCountEqual([doc["metadata"]["name"] for doc in deliveries], names)
+        for doc in deliveries:
+            name = doc["metadata"]["name"]
+            self.assertEqual(doc["kind"], "ExternalSecret")
+            self.assertEqual(doc["metadata"]["namespace"], "infra-agentgateway")
+            spec = doc["spec"]
+            self.assertEqual(spec["secretStoreRef"], {"kind": "SecretStore", "name": "infra-agentgateway-openbao-secret-store"})
+            self.assertEqual(spec["target"], {"name": name, "creationPolicy": "Owner", "deletionPolicy": "Retain"})
+            self.assertNotIn("dataFrom", spec)
+            self.assertEqual(spec["data"], [{"secretKey": "api-key", "remoteRef": {
+                "key": f"infra-agentgateway/{names[name]}-runtime", "property": "apiKey",
+            }}])
