@@ -1,4 +1,4 @@
-{{- $stagedDocling := and .Values.docling.enabled (eq .Values.docling.mode "internal") .Values.docling.gateway.registrationEnabled -}}
+{{- $stagedDocling := and .Values.docling.enabled .Values.docling.gateway.registrationEnabled -}}
 # =============================================================================
 # agentgateway-extproc Network Policy
 #
@@ -69,17 +69,7 @@ spec:
           protocol: TCP
     {{- end }}
     {{- if and .Values.docling.enabled (not .Values.docling.gateway.enabled) }}
-    {{- if eq .Values.docling.mode "external" }}
-    - to:
-        {{- range .Values.docling.external.cidrs }}
-        - ipBlock: {cidr: {{ . | quote }}}
-        {{- end }}
-      ports:
-        - port: {{ .Values.docling.external.port }}
-          protocol: TCP
-    {{- else }}
     {{- include "agentgateway-extproc.directDoclingEgress" . | nindent 4 }}
-    {{- end }}
     {{- end }}
     - to:
         - namespaceSelector:
@@ -140,6 +130,13 @@ spec:
 {{- end }}
 
 {{- define "agentgateway-extproc.directDoclingEgress" -}}
+{{- if eq .Values.docling.mode "external" -}}
+- to:
+    {{- range .Values.docling.external.cidrs }}
+    - ipBlock: {cidr: {{ . | quote }}}
+    {{- end }}
+  ports: [{port: {{ .Values.docling.external.port }}, protocol: TCP}]
+{{- else -}}
 - to:
     - namespaceSelector:
         matchLabels: {kubernetes.io/metadata.name: docling}
@@ -148,4 +145,5 @@ spec:
           app.kubernetes.io/name: docling
           app.kubernetes.io/instance: docling
   ports: [{port: 5001, protocol: TCP}]
+{{- end -}}
 {{- end -}}

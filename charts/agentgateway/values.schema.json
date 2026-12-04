@@ -146,6 +146,25 @@
           "properties": {
             "enabled": {"type": "boolean"},
             "chatBindingId": {"type": "string", "maxLength": 32},
+            "runtimes": {
+              "type": "object", "additionalProperties": false,
+              "patternProperties": {
+                "^(tts-german|vad-general|diarization-general|ner-(german|english)-(predict|extract)|ner-multilingual-extract)$": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["upstreamURL", "address"],
+                  "properties": {
+                    "upstreamURL": {"type": "string", "maxLength": 512},
+                    "address": {"type": "string", "maxLength": 15},
+                    "allowHttp": {"type": "boolean"},
+                    "caConfigMap": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
+                    "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
+                    "upstreamModel": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$"},
+                    "recipe": {"enum": ["kokoro", "chatterbox"]},
+                    "principalId": {"type": "string", "maxLength": 36}
+                  }
+                }
+              }
+            },
             "transcription": {
               "type": "object", "additionalProperties": false,
               "properties": {
@@ -161,6 +180,7 @@
               "type": "object", "additionalProperties": false,
               "properties": {
                 "enabled": {"type": "boolean"},
+                "address": {"type": "string", "maxLength": 15},
                 "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"}
               }
             }

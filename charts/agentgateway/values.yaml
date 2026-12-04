@@ -92,6 +92,9 @@ aiGateway:
     enabled: false
     # Mount the selected existing Chat binding only at /self-hosted/api/v1.
     chatBindingId: ""
+    # Optional fixed recipe assignments. The key selects the native operation,
+    # not a caller-controlled destination. Each assignment names its private IP.
+    runtimes: {}
     transcription:
       enabled: false
       upstreamURL: ""
@@ -102,6 +105,7 @@ aiGateway:
       runtimeSecretRef: {name: agentgateway-whisper-runtime, key: api-key}
     document:
       enabled: false
+      address: "" # Required when using external Docling.
       runtimeSecretRef: {name: agentgateway-docling-runtime, key: api-key}
   proxy:
     enabled: false

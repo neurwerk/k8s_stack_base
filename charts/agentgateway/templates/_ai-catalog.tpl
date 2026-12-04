@@ -60,17 +60,34 @@
 {{- end }}
 {{- if .Values.aiGateway.selfHosted.enabled }}
 {{- $url := printf "%s/self-hosted/api/v1" $origin }}
+{{- $nativeOwners := dict }}
 {{- range $binding := include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray }}
-{{- $id := printf "api-%s" $binding.id }}
-{{- $nativePath := ternary "/audio/transcriptions" "/document" (eq $binding.id "whisper") }}
-{{- $route := dict "id" $id "url" (printf "%s%s" $url $nativePath) "entry_mode" "api" "caller_auth_modes" (list "neurwerk_bearer" "oidc_bearer") "identity_header" "Authorization" "provider_credential_source" "none" }}
-{{- $_ := set $endpoints $id $route }}{{- $_ := set $entryIds $binding.id true }}
-{{- $profileIds := list $binding.profile }}
-{{- if eq $binding.id "whisper" }}{{ $profileIds = append $profileIds "openai-model-discovery-v1" }}{{ end }}
-{{- $destination := dict "id" $binding.destination "kind" "model" "display_name" $binding.label "endpoint_ids" (list $id) "profile_ids" $profileIds "required_permissions" $binding.requiredPermissions "credential_modes" (list (dict "source" "none" "required_permissions" list)) "provider_id" nil }}
+{{- $ownerId := $binding.owner | default $binding.id }}
+{{- if not (hasKey $nativeOwners $ownerId) }}
+{{- $destination := dict "id" $binding.destination "kind" "model" "display_name" $binding.label "endpoint_ids" list "profile_ids" list "required_permissions" $binding.requiredPermissions "credential_modes" (list (dict "source" "none" "required_permissions" list)) "provider_id" nil }}
+{{- $_ := set $nativeOwners $ownerId (dict "id" $ownerId "provider_id" nil "display_name" $binding.label "routes" list "destinations" (list $destination)) }}
 {{- $_ := set $destinationKeys (printf "model:%s" $binding.destination) true }}
 {{- $projected = append $projected $binding.destination }}
-{{- $_ := set $catalog "self-hosted-api-providers" (append (get $catalog "self-hosted-api-providers") (dict "id" $binding.id "provider_id" nil "display_name" $binding.label "routes" (list $route) "destinations" (list $destination))) }}
+{{- end }}
+{{- $owner := get $nativeOwners $ownerId }}
+{{- $destination := first $owner.destinations }}
+{{- $operations := $binding.operations }}
+{{- if $binding.catalogPath }}{{ $operations = list (dict "path" $binding.catalogPath) }}{{ end }}
+{{- range $index, $operation := $operations }}
+{{- $id := printf "api-%s" $binding.id }}
+{{- if $index }}{{ $id = printf "%s-%s" $id $operation.id }}{{ end }}
+{{- $authModes := ternary (list "neurwerk_bearer") (list "neurwerk_bearer" "oidc_bearer") (not (empty $binding.principalId)) }}
+{{- $route := dict "id" $id "url" (printf "%s%s" $url $operation.path) "entry_mode" "api" "caller_auth_modes" $authModes "identity_header" "Authorization" "provider_credential_source" "none" }}
+{{- $_ := set $endpoints $id $route }}
+{{- $_ := set $owner "routes" (append $owner.routes $route) }}
+{{- $_ := set $destination "endpoint_ids" (append $destination.endpoint_ids $id) }}
+{{- $_ := set $destination "profile_ids" (append $destination.profile_ids ($operation.profile | default $binding.profile) | uniq) }}
+{{- end }}
+{{- if eq $binding.id "whisper" }}{{ $_ := set $destination "profile_ids" (append $destination.profile_ids "openai-model-discovery-v1") }}{{ end }}
+{{- end }}
+{{- range $id := keys $nativeOwners | sortAlpha }}
+{{- $_ := set $entryIds $id true }}
+{{- $_ := set $catalog "self-hosted-api-providers" (append (get $catalog "self-hosted-api-providers") (get $nativeOwners $id)) }}
 {{- end }}
 {{- $route := dict "id" "api-self-hosted" "url" $url "entry_mode" "api" "caller_auth_modes" (list "neurwerk_bearer" "oidc_bearer") "identity_header" "Authorization" "provider_credential_source" "none" "projection_destination_ids" ($projected | sortAlpha) }}
 {{- $_ := set $endpoints "api-self-hosted" $route }}{{- $_ := set $entryIds "self-hosted" true }}

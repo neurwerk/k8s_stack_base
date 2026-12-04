@@ -26,6 +26,36 @@ openai-audio-transcriptions-v1:
   operations:
     - {id: audio-transcriptions, support: unknown, restoration_scope: none, limitations: ["POST /audio/transcriptions; multipart audio."]}
   limitations: ["Native transcription; no PII processing."]
+openai-audio-speech-v1:
+  revision: "1"
+  operations:
+    - {id: audio-speech, support: unknown, restoration_scope: none, limitations: ["Native JSON speech request and audio response."]}
+  limitations: ["No PII processing. Streaming formats depend on the assigned recipe."]
+kokoro-audio-voices-v1:
+  revision: "1"
+  operations:
+    - {id: audio-voices, support: unknown, restoration_scope: none, limitations: ["Available on Kokoro assignments only."]}
+  limitations: ["Lists the assigned runtime's public voice choices."]
+silero-audio-timestamps-v1:
+  revision: "1"
+  operations:
+    - {id: audio-speech-timestamps, support: unknown, restoration_scope: none, limitations: ["WAV file multipart input."]}
+  limitations: ["Speech boundaries only; no transcription or PII processing."]
+nemotron-diarization-stream-v1:
+  revision: "1"
+  operations:
+    - {id: audio-diarization-stream, support: unknown, restoration_scope: none, limitations: ["Authenticated WebSocket; one assigned application principal."]}
+  limitations: ["Native stateful frames are forwarded to one worker."]
+kserve-ner-v1:
+  revision: "1"
+  operations:
+    - {id: ner-predict, support: unknown, restoration_scope: none, limitations: ["Native KServe JSON instances and per-token predictions."]}
+  limitations: ["Returns probabilities rather than character spans."]
+gliner-ner-v1:
+  revision: "1"
+  operations:
+    - {id: ner-extract, support: unknown, restoration_scope: none, limitations: ["Native GLiNER JSON text and entity spans."]}
+  limitations: ["Native entity extraction; no gateway PII processing."]
 docling-serve-v1:
   revision: "1"
   operations:

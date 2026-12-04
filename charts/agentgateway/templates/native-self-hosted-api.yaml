@@ -3,6 +3,9 @@
 {{- $name := printf "ai-native-%s" $binding.id }}
 {{- $identity := include "infra-agentgateway.routeIdentityAuthorization" (dict "root" $ "binding" (dict "id" "self-hosted") "entry" (dict "mode" "api")) }}
 {{- $permission := printf `(%s) && metadata.neurwerk_identity.provider_credential_source == "none" && %s.all(p, p in metadata.neurwerk_identity.permissions)` $identity ($binding.requiredPermissions | toJson) }}
+{{- if $binding.principalId }}
+{{- $permission = printf `(%s) && metadata.neurwerk_identity.credential_kind == "managed" && metadata.neurwerk_identity.principal_id == %q` $permission $binding.principalId }}
+{{- end }}
 {{- $conditions := list }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
@@ -16,7 +19,7 @@ spec:
   rules:
     {{- range $operation := $binding.operations }}
     {{- $conditions = append $conditions (printf "(%s)" (include "infra-agentgateway.nativeOperationCondition" $operation | trim | replace "\n" " ")) }}
-    {{- $task := eq $operation.method "GET" }}
+    {{- $task := $operation.task | default false }}
     - name: {{ $operation.id }}
       matches:
         - method: {{ $operation.method }}
@@ -90,7 +93,7 @@ spec:
                 upstream_model: {{ $binding.upstreamModel | toJson | squote }}
             processingOptions:
               requestHeaderMode: Send
-              requestBodyMode: Buffered
+              requestBodyMode: {{ ternary "None" "Buffered" (or $operation.websocket (eq $operation.id "audio-voices")) }}
               responseHeaderMode: Skip
               responseBodyMode: None
               allowModeOverride: false
@@ -103,7 +106,7 @@ metadata:
   namespace: infra-agentgateway
 spec:
   static:
-    host: {{ $binding.host | quote }}
+    host: {{ $binding.address | default $binding.host | quote }}
     port: {{ $binding.port }}
   policies:
     # Backend transformations run only after the request-side extProc has accepted
@@ -117,17 +120,19 @@ spec:
     tls:
       sni: {{ $binding.host | quote }}
       verifySubjectAltNames: [{{ $binding.host | quote }}]
-      {{- if eq $binding.id "docling" }}
+      {{- with $binding.caConfigMap }}
       caCertificateRefs:
-        - {kind: ConfigMap, name: infra-openbao-ca-bundle, key: ca.crt}
+        - {kind: ConfigMap, name: {{ . | quote }}, key: ca.crt}
       {{- end }}
     {{- end }}
+    {{- with $binding.runtimeSecretRef }}
     auth:
-      secretRef: {{ $binding.runtimeSecretRef | toJson }}
+      secretRef: {{ . | toJson }}
       {{- if eq $binding.credentialHeader "x-api-key" }}
       location:
         header: {name: x-api-key}
       {{- end }}
+    {{- end }}
     authorization:
       action: Allow
       policy:

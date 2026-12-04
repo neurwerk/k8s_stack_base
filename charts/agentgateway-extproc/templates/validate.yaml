@@ -6,8 +6,8 @@
   {{- fail "monitorAgentgatewayExtproc.compatibility.controls permits at most 128 rules" -}}
 {{- end -}}
 {{- $docling := .Values.docling -}}
-{{- if and $docling.gateway.enabled (not (and $docling.enabled (eq $docling.mode "internal") .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.document.enabled)) -}}
-{{- fail "docling.gateway.enabled requires enabled internal Docling and the self-hosted document API" -}}
+{{- if and $docling.gateway.enabled (not (and $docling.enabled .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.document.enabled)) -}}
+{{- fail "docling.gateway.enabled requires enabled Docling and the self-hosted document API" -}}
 {{- end -}}
 {{- if $docling.gateway.enabled -}}
 {{- if not $docling.gateway.registrationEnabled -}}

@@ -154,7 +154,7 @@ spec:
   visibility: Internal
   {{- $includedCodex := and (eq ($binding.billingMode | default "") "included") (has "openai-codex-responses-v1" $binding.profiles) (eq $source "override") }}
   provider: {{ ternary "Custom" $binding.provider $includedCodex }}
-  baseURL: {{ $binding.upstreamURL | quote }}
+  baseURL: {{ $model.upstreamURL | default $binding.upstreamURL | quote }}
   {{- if $includedCodex }}
   custom:
     providerOverride: codex
@@ -167,6 +167,9 @@ spec:
     {{- if eq $source "global" }}
     auth:
       secretRef: {name: {{ $binding.authSecret | quote }}}
+    {{- else if $model.runtimeSecretRef }}
+    auth:
+      secretRef: {{ $model.runtimeSecretRef | toJson }}
     {{- end }}
     authorization:
       action: Allow
@@ -215,6 +218,10 @@ spec:
     formats: [{type: Completions}]
   {{- end }}
   policies:
+    {{- with $target.runtimeSecretRef }}
+    auth:
+      secretRef: {{ . | toJson }}
+    {{- end }}
     authorization:
       action: Allow
       policy:

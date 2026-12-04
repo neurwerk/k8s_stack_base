@@ -13,11 +13,19 @@
 {{- $gatewayDocling := and $docling.enabled $docling.gateway.enabled -}}
 {{- $nativeTranscription := and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.transcription.enabled -}}
 {{- $nativeDocument := and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.document.enabled -}}
+{{- $nativeRuntimes := and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.runtimes -}}
+{{- $nativeRequestBytes := 1048576 -}}
+{{- if and $nativeRuntimes (hasKey $nativeRuntimes "vad-general") -}}
+{{- $nativeRequestBytes = 27262976 -}}
+{{- end -}}
 {{- $grpcReceiveBytes := int .Values.monitorAgentgatewayExtproc.grpcMaxReceiveMessageBytes -}}
 {{- if $nativeTranscription -}}
-{{- $grpcReceiveBytes = int (max $grpcReceiveBytes (add .Values.aiGateway.selfHosted.transcription.maxRequestBytes 1048576)) -}}
+{{- $nativeRequestBytes = int (max $nativeRequestBytes .Values.aiGateway.selfHosted.transcription.maxRequestBytes) -}}
 {{- end -}}
-{{- $externalDocling := and $docling.enabled (eq $docling.mode "external") -}}
+{{- if or $nativeTranscription $nativeRuntimes -}}
+{{- $grpcReceiveBytes = int (max $grpcReceiveBytes (add $nativeRequestBytes 1048576)) -}}
+{{- end -}}
+{{- $externalDocling := and $docling.enabled (not $gatewayDocling) (eq $docling.mode "external") -}}
 {{- $imageInspection := .Values.monitorAgentgatewayExtproc.imageInspection -}}
 {{- $reloadConfigMaps := list -}}
 {{- if and $imageInspection.enabled $imageInspection.caConfigMap -}}
@@ -210,11 +218,11 @@ spec:
               value: {{ if $docling.enabled }}"68222976"{{ else }}{{ $grpcReceiveBytes | quote }}{{ end }}
             - name: EXTPROC_GRPC_MAXIMUM_CONCURRENT_RPCS
               value: {{ .Values.monitorAgentgatewayExtproc.grpcMaximumConcurrentRpcs | quote }}
-            {{- if or $nativeTranscription $nativeDocument }}
+            {{- if or $nativeTranscription $nativeDocument $nativeRuntimes }}
             - name: EXTPROC_NATIVE__ENABLED
               value: "true"
             - name: EXTPROC_NATIVE__MAX_REQUEST_BYTES
-              value: {{ if $nativeDocument }}"58720256"{{ else }}{{ .Values.aiGateway.selfHosted.transcription.maxRequestBytes | quote }}{{ end }}
+              value: {{ if $nativeDocument }}"58720256"{{ else }}{{ $nativeRequestBytes | quote }}{{ end }}
             {{- end }}
           volumeMounts:
             - name: engine-tls

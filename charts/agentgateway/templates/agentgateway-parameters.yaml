@@ -106,6 +106,9 @@ spec:
         {{- if and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.transcription.enabled }}
         {{- $maxBufferSize = int (max $maxBufferSize .Values.aiGateway.selfHosted.transcription.maxRequestBytes) }}
         {{- end }}
+        {{- if and .Values.aiGateway.selfHosted.enabled (hasKey .Values.aiGateway.selfHosted.runtimes "vad-general") }}
+        {{- $maxBufferSize = int (max $maxBufferSize 27262976) }}
+        {{- end }}
         maxBufferSize: {{ $maxBufferSize }}
       {{- end }}
     config:

@@ -12,12 +12,18 @@ data:
 ---
 {{- $catalog := include "infra-agentgateway.aiCatalog" . | fromJson }}
 {{- $permissions := dict "llm" list "mcp" list }}
+{{- $nativeDestinations := dict }}
+{{- if .Values.aiGateway.selfHosted.enabled }}
+{{- range include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray }}
+{{- $_ := set $nativeDestinations .destination true }}
+{{- end }}
+{{- end }}
 {{- range $category := list "self-hosted-api-providers" "external-api-providers" "external-subscription-providers" "mcp-servers" }}
 {{- $kind := ternary "mcp" "llm" (eq $category "mcp-servers") }}
 {{- range index $catalog $category }}
 {{- range .destinations }}
 {{- /* Native destinations receive only explicitly assigned grants. */}}
-{{- if or (has "openai-audio-transcriptions-v1" .profile_ids) (has "docling-serve-v1" .profile_ids) }}{{ continue }}{{ end }}
+{{- if and (eq $kind "llm") (hasKey $nativeDestinations .id) }}{{ continue }}{{ end }}
 {{- $_ := set $permissions $kind (concat (get $permissions $kind) .required_permissions) }}
 {{- range .credential_modes }}
 {{- $_ := set $permissions $kind (concat (get $permissions $kind) .required_permissions) }}

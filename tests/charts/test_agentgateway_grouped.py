@@ -449,6 +449,71 @@ class GroupedGatewayTests(unittest.TestCase):
                 self.assertEqual(mapping, {"openai": ["addon-one"],
                                            "openrouter": [], "self-hosted": ["addon-two"]})
 
+        codex["enabled"] = codex["routes"]["api"]["enabled"] = True
+        cases = [
+            ("tts-german", "audio-speech", "/audio/speech", "/v1/audio/speech"),
+            ("tts-german", "audio-voices", "/audio/voices", "/v1/audio/voices"),
+            ("vad-general", "audio-speech-timestamps", "/audio/speech/timestamps", "/v1/audio/speech/timestamps"),
+            ("diarization-general", "audio-diarization-stream", "/audio/diarization/stream", "/v1/diarization/stream"),
+            ("ner-german-predict", "ner-predict", "/models/ner-german:predict", "/v1/models/ner-german:predict"),
+            ("ner-english-predict", "ner-predict", "/models/ner-english:predict", "/v1/models/ner-english:predict"),
+            ("ner-german-extract", "ner-extract", "/models/ner-german:extract", "/extract"),
+            ("ner-english-extract", "ner-extract", "/models/ner-english:extract", "/extract"),
+            ("ner-multilingual-extract", "ner-extract", "/models/ner-multilingual:extract", "/extract"),
+        ]
+        runtimes = {}
+        for ident, _, _, _ in cases:
+            runtimes.setdefault(ident, {"upstreamURL": f"https://{ident}.example.test",
+                                        "address": f"10.0.0.{len(runtimes) + 1}"})
+        runtimes["tts-german"].update(recipe="kokoro", upstreamModel="tts-german")
+        runtimes["diarization-general"].update(
+            principalId="12345678-0000-0000-0000-000000000001",
+            runtimeSecretRef={"name": "diarization-test", "key": "api-key"},
+        )
+        values["aiGateway"]["selfHosted"]["runtimes"] = runtimes
+        models = ["llm-general", "vlm-general", "vlm-documents", "vlm-images"]
+        binding = values["self-hosted-api-providers"][0]
+        binding["models"] += [{"name": ident, "upstreamModel": f"runtime/{ident}",
+                               "upstreamURL": f"https://{ident}.example.test"} for ident in models]
+        native_ids = {f"self-hosted/{ident.removesuffix('-extract').removesuffix('-predict')}"
+                      for ident in runtimes}
+        values["authKeycloak"]["agentgatewayClientRoles"] += [
+            f"model:{ident}:invoke" for ident in sorted(native_ids | set(models))
+        ]
+        rendered = render("agentgateway", values)
+        owners = {item["id"]: item for item in catalog(rendered)["self-hosted-api-providers"]}
+        self.assertEqual(set(owners["self-hosted"]["routes"][0]["projection_destination_ids"]),
+                         native_ids | set(models) | {"local-chat", "self-hosted/stt-general",
+                                                   "self-hosted/docling-standard"})
+        self.assertEqual(owners["ner-german"]["destinations"][0]["endpoint_ids"],
+                         ["api-ner-german-extract", "api-ner-german-predict"])
+        self.assertEqual(len(owners["ner-german"]["destinations"]), 1)
+        bases = {item["spec"]["baseURL"] for item in documents(rendered)
+                 if item["kind"] == "AgentgatewayModel" and item["spec"].get("visibility") == "Internal"
+                 and any(ref["name"] == "ai-local-api" for ref in item["spec"]["parentRefs"])}
+        self.assertTrue({f"https://{ident}.example.test" for ident in models} <= bases)
+        for ident, operation, path, upstream in cases:
+            with self.subTest(operation=operation, destination=ident):
+                name = f"ai-native-{ident}"
+                rule = next(rule for rule in resource(rendered, "HTTPRoute", name)["spec"]["rules"]
+                            if rule["name"] == operation)
+                self.assertEqual(rule["matches"], [{
+                    "method": "GET" if operation in {"audio-voices", "audio-diarization-stream"} else "POST",
+                    "path": {"type": "Exact", "value": "/self-hosted/api/v1" + path},
+                }])
+                self.assertEqual(rule["filters"][0]["urlRewrite"]["path"]["replaceFullPath"], upstream)
+                backend = resource(rendered, "AgentgatewayBackend", name)["spec"]
+                self.assertEqual(backend["static"]["host"], runtimes[ident]["address"])
+                self.assertEqual(backend["policies"]["tls"]["verifySubjectAltNames"],
+                                 [f"{ident}.example.test"])
+                self.assertEqual("auth" in backend["policies"], ident == "diarization-general")
+        ws = resource(rendered, "AgentgatewayPolicy", "ai-native-diarization-general-processing")["spec"]["traffic"]
+        self.assertEqual(ws["extProc"]["conditional"][0]["policy"]["processingOptions"]["requestBodyMode"], "None")
+        self.assertIn('credential_kind == "managed"', ws["authorization"]["policy"]["matchExpressions"][0])
+        published = resource(rendered, "ConfigMap", "agentgateway-access-catalog")
+        for ident in native_ids:
+            self.assertNotIn(f"model:{ident}:invoke", published["data"]["values.yaml"])
+
     def test_capacity_and_constant_shared_policy(self):
         for count in [9, 33, 256]:
             rendered = render("agentgateway", capacity_values(count))

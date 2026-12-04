@@ -19,6 +19,7 @@ reasoning:
 aiGateway:
   selfHosted:
     enabled: false
+    runtimes: {}
     transcription:
       enabled: false
       maxRequestBytes: 27262976
