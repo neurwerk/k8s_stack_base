@@ -524,6 +524,34 @@ class GroupedGatewayTests(unittest.TestCase):
                 self.assertEqual(backend["policies"]["tls"]["verifySubjectAltNames"],
                                  [f"{ident}.example.test"])
                 self.assertEqual("auth" in backend["policies"], ident == "diarization-general")
+        for ident in ("tts-german", "ner-multilingual-extract"):
+            lan_values = copy.deepcopy(values)
+            runtime = lan_values["aiGateway"]["selfHosted"]["runtimes"][ident]
+            runtime.update(upstreamURL="http://172.20.2.7:8080", address="172.20.2.7", allowHttp=True,
+                           runtimeSecretRef={"name": "worker-key", "key": "api-key"})
+            lan = render("agentgateway", lan_values)
+            backend = resource(lan, "AgentgatewayBackend", f"ai-native-{ident}")["spec"]
+            self.assertEqual(backend["static"], {"host": "172.20.2.7", "port": 8080})
+            self.assertNotIn("tls", backend["policies"])
+            self.assertEqual(backend["policies"]["auth"], {"secretRef": runtime["runtimeSecretRef"]})
+            self.assertIn("location", backend["policies"]["transformation"]["response"]["remove"])
+        for ident, override in [
+            ("tts-german", {"recipe": "chatterbox"}),
+            ("ner-english-extract", {}),
+            ("vad-general", {}),
+            ("diarization-general", {}),
+            ("ner-multilingual-extract", {"allowHttp": False}),
+            ("ner-multilingual-extract", {"caConfigMap": "runtime-ca"}),
+            ("ner-multilingual-extract", {"address": "10.0.0.8"}),
+            ("ner-multilingual-extract", {"upstreamURL": "http://172.32.0.7", "address": "172.32.0.7"}),
+        ]:
+            with self.subTest(lan_bearer_binding=ident, override=override):
+                invalid = copy.deepcopy(values)
+                runtime = invalid["aiGateway"]["selfHosted"]["runtimes"][ident]
+                runtime.update(upstreamURL="http://10.0.0.7", address="10.0.0.7", allowHttp=True,
+                               runtimeSecretRef={"name": "worker-key", "key": "api-key"})
+                runtime.update(override)
+                self.assertNotEqual(render("agentgateway", invalid, check=False).returncode, 0)
         ws = resource(rendered, "AgentgatewayPolicy", "ai-native-diarization-general-processing")["spec"]["traffic"]
         self.assertEqual(ws["extProc"]["conditional"][0]["policy"]["processingOptions"]["requestBodyMode"], "None")
         self.assertIn('credential_kind == "managed"', ws["authorization"]["policy"]["matchExpressions"][0])

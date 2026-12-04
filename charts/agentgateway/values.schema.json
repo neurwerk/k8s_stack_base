@@ -155,7 +155,7 @@
                   "properties": {
                     "upstreamURL": {"type": "string", "maxLength": 512},
                     "address": {"type": "string", "maxLength": 15},
-                    "allowHttp": {"type": "boolean"},
+                    "allowHttp": {"type": "boolean", "description": "Opt in to HTTP at the exact fixed RFC1918 address. A runtime bearer over HTTP is supported only for tts-german with recipe kokoro and ner-multilingual-extract."},
                     "caConfigMap": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
                     "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
                     "gatewayRuntimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
@@ -163,6 +163,12 @@
                     "upstreamModel": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$"},
                     "recipe": {"enum": ["kokoro", "chatterbox"]},
                     "principalId": {"type": "string", "maxLength": 36}
+                  },
+                  "if": {"properties": {"upstreamURL": {"pattern": "^http://"}}},
+                  "then": {
+                    "required": ["allowHttp"],
+                    "properties": {"allowHttp": {"const": true}},
+                    "not": {"required": ["caConfigMap"]}
                   }
                 }
               }
