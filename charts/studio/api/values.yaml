@@ -31,6 +31,11 @@ frontendStudio:
   apiImage: "ghcr.io/neurwerk/k8s-stack-studio-api:0.28.4@sha256:00294c12db3f6af7a47208fd4135b92f19f600791dc1b37c73e53eda6be47fb4"
   api:
     replicas: 1
+    # Client-approved Downloads entries, keyed by unique ID so product values merge.
+    # Each entry has a title and an HTML description (paragraphs, lists, headings,
+    # emphasis, code and links). Use <a href="/path"> for local downloads; external
+    # links require an exact HTTPS origin in the entry's allowedOrigins. Empty hides the menu.
+    downloads: {}
     # Python and Uvicorn application logs; warnings and errors remain visible.
     logLevel: warning
     securityContext:

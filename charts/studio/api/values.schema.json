@@ -5,6 +5,16 @@
     "frontendStudio": {
       "type": "object",
       "properties": {
+        "api": {
+          "type": "object",
+          "properties": {
+            "downloads": {
+              "type": "object",
+              "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]*$"},
+              "additionalProperties": {"$ref": "#/definitions/downloadEntry"}
+            }
+          }
+        },
         "usage": {
           "type": "object",
           "required": ["enabled", "collectorImage", "mcpPricing", "resources"],
@@ -27,6 +37,22 @@
               "collectorImage": {"pattern": "^ghcr\\.io/neurwerk/k8s-stack-studio-collector:[0-9]+\\.[0-9]+\\.[0-9]+@sha256:[a-f0-9]{64}$"}
             }
           }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "downloadText": {"type": "string", "pattern": "\\S"},
+    "downloadEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "description"],
+      "properties": {
+        "title": {"$ref": "#/definitions/downloadText"},
+        "description": {"$ref": "#/definitions/downloadText"},
+        "allowedOrigins": {
+          "type": "array",
+          "items": {"type": "string", "format": "uri", "pattern": "^https://([a-zA-Z0-9.-]+|\\[[a-fA-F0-9:.]+\\])(:[0-9]+)?$"}
         }
       }
     }
