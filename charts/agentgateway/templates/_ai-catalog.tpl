@@ -2,9 +2,20 @@
 {{- $bindings := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
 {{- $revision := include "infra-agentgateway.aiRevision" . }}
 {{- $profileMap := .Files.Get "catalog/ai-profiles.yaml" | fromYaml }}
+{{- $selfHosted := .Values.aiGateway.selfHosted }}
 {{- $profiles := list }}
 {{- range $id := keys $profileMap | sortAlpha }}
 {{- $profile := deepCopy (get $profileMap $id) }}
+{{- if and (eq $id "nemotron-diarization-stream-v1") $selfHosted.enabled (hasKey $selfHosted.runtimes "diarization-general") }}
+{{- $settings := get $selfHosted.runtimes "diarization-general" }}
+{{- $access := "Only the designated managed API key principal can connect." }}
+{{- if eq ($settings.sessionOwnership | default "") "gateway-principal" }}
+{{- $access = "Eligible signed-in identities and personal API keys can connect with the model grant; sessions are scoped to the verified principal." }}
+{{- if $settings.principalId }}{{ $access = printf "%s The designated managed principal can also connect." $access }}{{ end }}
+{{- end }}
+{{- $endpoint := printf "GET wss://%s/self-hosted/api/v1/audio/diarization/stream (WebSocket upgrade, protocol version 1)." $.Values.infraAgentgatewayWrapper.hostname }}
+{{- $_ := set $profile "limitations" (concat $profile.limitations (list $endpoint $access)) }}
+{{- end }}
 {{- range $field := list "path" "proxyPath" "providers" "credentialHeader" }}{{ $_ := unset $profile $field }}{{ end }}
 {{- $_ := set $profile "id" $id }}
 {{- $profiles = append $profiles $profile }}
@@ -76,7 +87,8 @@
 {{- range $index, $operation := $operations }}
 {{- $id := printf "api-%s" $binding.id }}
 {{- if $index }}{{ $id = printf "%s-%s" $id $operation.id }}{{ end }}
-{{- $authModes := ternary (list "neurwerk_bearer") (list "neurwerk_bearer" "oidc_bearer") (not (empty $binding.principalId)) }}
+{{- $legacyDiarization := and ($operation.websocket | default false) (ne ($binding.sessionOwnership | default "") "gateway-principal") }}
+{{- $authModes := ternary (list "neurwerk_bearer") (list "neurwerk_bearer" "oidc_bearer") $legacyDiarization }}
 {{- $route := dict "id" $id "url" (printf "%s%s" $url $operation.path) "entry_mode" "api" "caller_auth_modes" $authModes "identity_header" "Authorization" "provider_credential_source" "none" }}
 {{- $_ := set $endpoints $id $route }}
 {{- $_ := set $owner "routes" (append $owner.routes $route) }}

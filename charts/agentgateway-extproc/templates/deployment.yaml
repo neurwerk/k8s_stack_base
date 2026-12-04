@@ -18,12 +18,20 @@
 {{- if and $nativeRuntimes (hasKey $nativeRuntimes "vad-general") -}}
 {{- $nativeRequestBytes = 27262976 -}}
 {{- end -}}
-{{- $grpcReceiveBytes := int .Values.monitorAgentgatewayExtproc.grpcMaxReceiveMessageBytes -}}
 {{- if $nativeTranscription -}}
 {{- $nativeRequestBytes = int (max $nativeRequestBytes .Values.aiGateway.selfHosted.transcription.maxRequestBytes) -}}
 {{- end -}}
+{{- /* Reserve two Whisper bodies; the processor requires 64 KiB of gRPC headroom above the native budget. */ -}}
+{{- $nativeBodyBudget := $nativeRequestBytes -}}
+{{- if $nativeTranscription -}}
+{{- $nativeBodyBudget = int (max $nativeBodyBudget (mul 2 .Values.aiGateway.selfHosted.transcription.maxRequestBytes)) -}}
+{{- end -}}
+{{- if $nativeDocument -}}
+{{- $nativeBodyBudget = 58720256 -}}
+{{- end -}}
+{{- $grpcReceiveBytes := int .Values.monitorAgentgatewayExtproc.grpcMaxReceiveMessageBytes -}}
 {{- if or $nativeTranscription $nativeRuntimes -}}
-{{- $grpcReceiveBytes = int (max $grpcReceiveBytes (add $nativeRequestBytes 1048576)) -}}
+{{- $grpcReceiveBytes = int (max $grpcReceiveBytes (add $nativeRequestBytes 1048576) (add $nativeBodyBudget 65536)) -}}
 {{- end -}}
 {{- $externalDocling := and $docling.enabled (not $gatewayDocling) (eq $docling.mode "external") -}}
 {{- $imageInspection := .Values.monitorAgentgatewayExtproc.imageInspection -}}
@@ -222,7 +230,11 @@ spec:
             - name: EXTPROC_NATIVE__ENABLED
               value: "true"
             - name: EXTPROC_NATIVE__MAX_REQUEST_BYTES
-              value: {{ if $nativeDocument }}"58720256"{{ else }}{{ $nativeRequestBytes | quote }}{{ end }}
+              value: {{ $nativeBodyBudget | quote }}
+            {{- if $nativeTranscription }}
+            - name: EXTPROC_NATIVE__WHISPER_MAX_REQUEST_BYTES
+              value: {{ int .Values.aiGateway.selfHosted.transcription.maxRequestBytes | quote }}
+            {{- end }}
             {{- end }}
           volumeMounts:
             - name: engine-tls
