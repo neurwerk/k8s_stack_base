@@ -1,3 +1,4 @@
+{{- $stagedDocling := and .Values.docling.enabled .Values.docling.gateway.registrationEnabled -}}
 # =============================================================================
 # agentgateway-extproc Network Policy
 #
@@ -67,28 +68,8 @@ spec:
         - port: {{ .Values.monitorAgentgatewayExtproc.imageInspection.port }}
           protocol: TCP
     {{- end }}
-    {{- if .Values.docling.enabled }}
-    {{- if eq .Values.docling.mode "external" }}
-    - to:
-        {{- range .Values.docling.external.cidrs }}
-        - ipBlock: {cidr: {{ . | quote }}}
-        {{- end }}
-      ports:
-        - port: {{ .Values.docling.external.port }}
-          protocol: TCP
-    {{- else }}
-    - to:
-        - namespaceSelector:
-            matchLabels:
-              kubernetes.io/metadata.name: docling
-          podSelector:
-            matchLabels:
-              app.kubernetes.io/name: docling
-              app.kubernetes.io/instance: docling
-      ports:
-        - port: 5001
-          protocol: TCP
-    {{- end }}
+    {{- if and .Values.docling.enabled (not .Values.docling.gateway.enabled) }}
+    {{- include "agentgateway-extproc.directDoclingEgress" . | nindent 4 }}
     {{- end }}
     - to:
         - namespaceSelector:
@@ -111,3 +92,58 @@ spec:
         # The PII Engine Service maps port 443 to Pod port 8443.
         - port: 8443
           protocol: TCP
+{{- if $stagedDocling }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monitor-agentgateway-extproc-docling-direct
+  namespace: monitor-agentgateway-extproc
+spec:
+  # Older replicas have no transport label and still poll their submitted jobs directly.
+  podSelector:
+    matchLabels: {app.kubernetes.io/name: monitor-agentgateway-extproc}
+    matchExpressions:
+      - {key: neurwerk.com/docling-transport, operator: DoesNotExist}
+  policyTypes: [Egress]
+  egress:
+    {{- include "agentgateway-extproc.directDoclingEgress" . | nindent 4 }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: monitor-agentgateway-extproc-docling-gateway
+  namespace: monitor-agentgateway-extproc
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: monitor-agentgateway-extproc
+      neurwerk.com/docling-transport: gateway
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+      ports: [{port: {{ .Values.traefik.ports.websecure.port }}, protocol: TCP}]
+{{- end }}
+
+{{- define "agentgateway-extproc.directDoclingEgress" -}}
+{{- if eq .Values.docling.mode "external" -}}
+- to:
+    {{- range .Values.docling.external.cidrs }}
+    - ipBlock: {cidr: {{ . | quote }}}
+    {{- end }}
+  ports: [{port: {{ .Values.docling.external.port }}, protocol: TCP}]
+{{- else -}}
+- to:
+    - namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: docling}
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: docling
+          app.kubernetes.io/instance: docling
+  ports: [{port: 5001, protocol: TCP}]
+{{- end -}}
+{{- end -}}

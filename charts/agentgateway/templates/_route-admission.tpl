@@ -50,7 +50,7 @@
 "destination_kind": {{ $binding.kind | default "model" | toJson }},
 "provider_id": {{ $binding.providerId | toJson }}, "binding_id": {{ $binding.id | toJson }},
 {{- if and (eq .entry.mode "api") (ne ($binding.kind | default "model") "mcp") }}
-"api_path_prefix": {{ .entry.prefix | toJson }},
+ "api_path_prefix": {{ .entry.prefix | toJson }},
 {{- end }}
 "protocol_profile": {{ .operation.profile | toJson }}, "operation_id": {{ .operation.id | toJson }},
 "provider_credential_source": ({{ include "infra-agentgateway.routeCredentialSource" $binding }}),

@@ -11,6 +11,9 @@
 {{- $listeners = append $listeners (dict "name" (printf "inspect-%s" $binding.id) "mode" "forward_proxy" "host" $binding.host "entries" (list (dict "prefix" "/" "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" $binding.credentialHeader))) }}
 {{- end }}
 {{- end }}
+{{- if .Values.aiGateway.selfHosted.enabled }}
+{{- $apiBindings = append $apiBindings (dict "id" "self-hosted") }}
+{{- end }}
 {{- $apiEntries = append $apiEntries (dict "prefix" "/mcp" "source" "none" "identityHeader" "authorization" "credentialHeader" "") }}
 {{- if (index .Values "mcp-servers").enabled }}
 {{- range $server := include "infra-agentgateway.effectiveMcpServers" . | fromYamlArray }}
@@ -105,7 +108,15 @@ spec:
             extauthz.credential_kind in ["personal", "managed"] &&
             type(extauthz.permissions) == list && size(extauthz.permissions) <= 256 &&
             extauthz.permissions.all(p, type(p) == string && size(p) > 0 && size(p) <= 256 && extauthz.permissions.filter(q, q == p).size() == 1) &&
-            "llm:invoke" in extauthz.permissions)) && !("upgrade" in request.headers)
+             "llm:invoke" in extauthz.permissions)) &&
+             (!("upgrade" in request.headers)
+             {{- if and (not $proxy) $.Values.aiGateway.selfHosted.enabled (hasKey $.Values.aiGateway.selfHosted.runtimes "diarization-general") }}
+             || (request.path == "/self-hosted/api/v1/audio/diarization/stream" &&
+                 {{ include "infra-agentgateway.nativeWebSocketCondition" $ | trim | nindent 16 }} &&
+                 !has(jwt.sub) && extauthz.credential_kind == "managed" &&
+                 extauthz.principal_id == {{ (index $.Values.aiGateway.selfHosted.runtimes "diarization-general").principalId | toJson }} &&
+                 "model:self-hosted/diarization-general:invoke" in extauthz.permissions)
+             {{- end }})
             {{- if $proxy }}
             && request.host in {{ list $listener.host (printf "%s:443" $listener.host) | toJson }}
             {{- end }}

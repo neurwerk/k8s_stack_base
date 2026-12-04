@@ -1,4 +1,8 @@
 {{- $bindings := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- if .Values.aiGateway.selfHosted.enabled }}
+{{- $bindings = append $bindings (dict "id" "self-hosted" "discovery" true "providerId" "self-hosted"
+  "apiEntries" (list (dict "name" "api" "id" "api-self-hosted" "prefix" "/self-hosted/api" "source" "none"))) }}
+{{- end }}
 {{- $enabled := false }}
 {{- range $bindings }}{{ if .discovery }}{{ $enabled = true }}{{ end }}{{ end }}
 {{- if $enabled }}

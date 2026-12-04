@@ -16,12 +16,30 @@
 reasoning:
   maxFingerprints: 4096
 
+aiGateway:
+  selfHosted:
+    enabled: false
+    runtimes: {}
+    transcription:
+      enabled: false
+      maxRequestBytes: 27262976
+    document:
+      enabled: false
+
+infraAgentgatewayWrapper:
+  hostname: ""
+
+traefik:
+  ports:
+    websecure:
+      port: 443
+
 monitorAgentgatewayExtproc:
   alerts:
     # Covers dependency failures and response failures after headers were sent.
     enabled: true
 
-  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.0@sha256:e8d95f365f6cd9b5650f4987633327be48542e0c8af7ba56f40bddcbfe724167
+  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.1@sha256:99b928f3207f54edfaaa811849ebe63026a9c8057e7eb8a77639d54d4c1cd347
 
   # Docling requires exactly two fixed replicas (no HPA while enabled).
   replicas: 2
@@ -127,6 +145,10 @@ monitorAgentgatewayExtproc:
 docling:
   enabled: false
   mode: internal
+  gateway:
+    # Stage the managed identity and verifier before switching this caller.
+    registrationEnabled: false
+    enabled: false
   external:
     # Complete private Docling Serve origin. HTTPS verification remains enabled.
     url: ""

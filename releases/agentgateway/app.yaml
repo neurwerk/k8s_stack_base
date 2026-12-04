@@ -50,6 +50,9 @@ spec:
       name: base-shared-pii-config-map
       valuesKey: values.yaml
     - kind: ConfigMap
+      name: base-shared-document-attachments-config-map
+      valuesKey: values.yaml
+    - kind: ConfigMap
       name: client-openrouter-catalog-values
       valuesKey: values.yaml
       optional: true

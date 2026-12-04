@@ -4,6 +4,26 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 
+{{- define "infra-agentgateway.validateBindingUpstream" -}}
+{{- $url := .url -}}
+{{- if or (not (kindIs "string" $url)) (not (regexMatch `^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?(/[A-Za-z0-9._~/-]*)?$` $url)) -}}
+{{- fail (printf "%s upstreamURL must be a fixed HTTP(S) URL without credentials, query or fragment" .field) -}}
+{{- end -}}
+{{- $parsed := urlParse $url -}}
+{{- $host := first (splitList ":" $parsed.host) -}}
+{{- $private := regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$` $host -}}
+{{- if and (contains ":" $parsed.host) (gt (int (last (splitList ":" $parsed.host))) 65535) -}}
+{{- fail (printf "%s upstream port must be at most 65535" .field) -}}
+{{- end -}}
+{{- if or (eq $host "localhost") (hasSuffix ".localhost" $host) (and (regexMatch `^[0-9.]+$` $host) (not (and .local $private))) -}}
+{{- fail (printf "%s upstreamURL requires an approved DNS host or an explicit private local address" .field) -}}
+{{- end -}}
+{{- if and .privateHttp (eq $parsed.scheme "http") (not $private) -}}
+{{- fail (printf "%s upstreamURL requires an explicit private IPv4 address for HTTP" .field) -}}
+{{- end -}}
+{{- $parsed | toJson -}}
+{{- end -}}
+
 {{/* Validated effective bindings feed native routing, v6 admission and Studio. */}}
 {{- define "infra-agentgateway.aiBindings" -}}
 {{- if not (hasKey . "_gatewayBindings") -}}
@@ -18,7 +38,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if ne $cfg.enabled true }}{{ fail "aiGateway.enabled must be true; the unbound gateway has been removed" }}{{ end -}}
 {{- if $cfg.enabled -}}
 {{- range $key, $_ := $cfg -}}
-{{- if not (has $key (list "enabled" "apiPort" "proxy" "approvedOidcClients")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
+{{- if not (has $key (list "enabled" "apiPort" "proxy" "approvedOidcClients" "selfHosted")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- if hasKey .Values "mcp" }}{{ fail "root mcp has been removed; use mcp-servers" }}{{ end -}}
 {{- $entries := list -}}
@@ -44,6 +64,23 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- $ids := dict -}}{{- $hosts := dict -}}{{- $destinations := dict -}}{{- $prefixes := list -}}
 {{- $roles := include "infra-agentgateway.effectiveRoles" . | fromYamlArray -}}
+{{- $selfHosted := $cfg.selfHosted -}}
+{{- $chatFound := false -}}
+{{- if not $selfHosted.enabled -}}
+{{- if or $selfHosted.transcription.enabled $selfHosted.document.enabled $selfHosted.runtimes }}{{ fail "native destinations require aiGateway.selfHosted.enabled" }}{{ end -}}
+{{- else -}}
+{{- if not $.Values.externalGateway.enabled }}{{ fail "the self-hosted API requires externalGateway.enabled" }}{{ end -}}
+{{- $_ := set $ids "self-hosted" true -}}
+{{- $prefixes = append $prefixes "/local/api" -}}
+{{- range include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray -}}
+{{- $_ := set $ids .id true -}}
+{{- $_ := set $ids (.owner | default .id) true -}}
+{{- $_ := set $destinations .destination true -}}
+{{- range .requiredPermissions -}}
+{{- if not (has . $roles) }}{{ fail (printf "native destination requires declared AgentGateway role %s" .) }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
 {{- $profiles := .Files.Get "catalog/ai-profiles.yaml" | fromYaml -}}
 {{- $upstreams := dict -}}
 {{- $catalog := dict -}}
@@ -99,10 +136,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if not (has (printf "provider:%s:global-use" $binding.providerId) $roles) }}{{ fail "global binding requires its provider global-use role" }}{{ end -}}
 {{- else if hasKey $binding "authSecret" -}}{{ fail "authSecret requires global in credentialSources" }}{{ end -}}
 {{- $url := $binding.upstreamURL | default "" -}}
-{{- if not (regexMatch `^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?(/[A-Za-z0-9._~/-]*)?$` $url) }}{{ fail "binding upstreamURL must be a fixed HTTP(S) URL without credentials, query or fragment" }}{{ end -}}
-{{- $parsed := urlParse $url -}}{{- $host := first (splitList ":" $parsed.host) -}}
-{{- if and (contains ":" $parsed.host) (gt (int (last (splitList ":" $parsed.host))) 65535) }}{{ fail "binding upstream port must be at most 65535" }}{{ end -}}
-{{- if or (eq $host "localhost") (hasSuffix ".localhost" $host) (and (regexMatch `^[0-9.]+$` $host) (not (and $binding.local (regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)` $host)))) }}{{ fail "binding upstreamURL requires an approved DNS host or an explicit private local address" }}{{ end -}}
+{{- $parsed := include "infra-agentgateway.validateBindingUpstream" (dict "url" $url "local" $binding.local "field" "binding") | fromJson -}}
+{{- $host := first (splitList ":" $parsed.host) -}}
 {{- if and (not $binding.local) (ne $parsed.scheme "https") }}{{ fail "provider credentials require verified upstream HTTPS" }}{{ end -}}
 {{- $authority := $parsed.host -}}
 {{- if or (and (eq $parsed.scheme "https") (hasSuffix ":443" $authority)) (and (eq $parsed.scheme "http") (hasSuffix ":80" $authority)) }}{{ $authority = $host }}{{ end -}}
@@ -130,6 +165,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- if and (eq $binding.group "external-subscription-providers") (not (has "openai-codex-responses-v1" $binding.profiles)) }}{{ fail "subscription providers require an admitted subscription profile" }}{{ end -}}
 {{- $selectedModels := $binding.models | default list -}}
+{{- $aggregateChat := and $selfHosted.enabled (eq $binding.id $selfHosted.chatBindingId) -}}
 {{- range $id := $binding.catalogModels | default list -}}
 {{- if not (hasKey $catalog $id) }}{{ fail (printf "binding selects unknown catalog model %s" $id) }}{{ end -}}
 {{- $row := get $catalog $id -}}
@@ -146,7 +182,9 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $models := list -}}{{- $aliases := dict -}}{{- $modelBindings := dict -}}
 {{- range $model := $selectedModels -}}
 {{- range $key, $_ := $model -}}
-{{- if not (has $key (list "name" "upstreamModel" "displayName" "piiEnabled" "contentTracingEnabled" "attachments" "supportsImages" "credentialSources")) }}{{ fail (printf "unsupported binding model field %s" $key) }}{{ end -}}
+{{- $fields := list "name" "upstreamModel" "displayName" "piiEnabled" "contentTracingEnabled" "attachments" "supportsImages" "credentialSources" -}}
+{{- if $aggregateChat }}{{ $fields = concat $fields (list "upstreamURL" "runtimeSecretRef" "normalizeStreamCreated") }}{{ end -}}
+{{- if not (has $key $fields) }}{{ fail (printf "unsupported binding model field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- $name := $model.name | default "" -}}{{- $upstream := $model.upstreamModel | default "" -}}
 {{- if not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$` $name) }}{{ fail "binding model name must be a canonical permission-safe ID" }}{{ end -}}
@@ -159,6 +197,18 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if hasKey $destinations $name }}{{ fail "each canonical model must belong to exactly one provider/upstream binding" }}{{ end -}}
 {{- $_ := set $destinations $name true -}}
 {{- $normalized := mergeOverwrite (dict "piiEnabled" true "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
+{{- $streamFix := $binding.normalizeStreamCreated -}}
+{{- if hasKey $model "normalizeStreamCreated" -}}
+{{- if not (kindIs "bool" $model.normalizeStreamCreated) }}{{ fail "model normalizeStreamCreated must be boolean" }}{{ end -}}
+{{- $streamFix = $model.normalizeStreamCreated -}}
+{{- end -}}
+{{- if hasKey $model "upstreamURL" -}}
+{{- $_ := include "infra-agentgateway.validateBindingUpstream" (dict "url" $model.upstreamURL "local" $binding.local "privateHttp" true "field" "chat model") -}}
+{{- end -}}
+{{- if hasKey $model "runtimeSecretRef" -}}
+{{- $ref := $model.runtimeSecretRef -}}
+{{- if or (not (kindIs "map" $ref)) (ne (len $ref) 2) (not (regexMatch `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$` ($ref.name | default ""))) (not (regexMatch `^[A-Za-z0-9._-]+$` ($ref.key | default ""))) (not (hasPrefix "https://" ($model.upstreamURL | default $url))) }}{{ fail "chat model runtimeSecretRef requires exactly name and key and verified HTTPS" }}{{ end -}}
+{{- end -}}
 {{- if hasKey $model "credentialSources" -}}
 {{- $allowed := $model.credentialSources -}}
 {{- if or (not (kindIs "slice" $allowed)) (empty $allowed) (gt (len $allowed) 2) (ne (len $allowed) (len (uniq $allowed))) }}{{ fail "model credentialSources must be a nonempty unique list" }}{{ end -}}
@@ -176,7 +226,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- $_ := set $normalized "model" $upstream -}}{{- $_ := set $normalized "local" $binding.local -}}
 {{- $models = append $models $normalized -}}
-{{- $_ := set $modelBindings $name (dict "upstream_model" $upstream "required_permissions" $permissions "content_tracing_enabled" $normalized.contentTracingEnabled "normalize_stream_created" $binding.normalizeStreamCreated) -}}
+{{- $_ := set $modelBindings $name (dict "upstream_model" $upstream "required_permissions" $permissions "content_tracing_enabled" $normalized.contentTracingEnabled "normalize_stream_created" $streamFix) -}}
 {{- end -}}
 {{- $context := deepCopy $ -}}
 {{- $_ := set $context.Values.openrouterCatalog "enabled" false -}}
@@ -193,6 +243,14 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if or (not (kindIs "string" $binding.apiPath)) (not (regexMatch `^(/[a-z0-9][a-z0-9-]*)+$` $binding.apiPath)) (gt (len $binding.apiPath) 128) (hasSuffix "/v1" $binding.apiPath) (hasPrefix "/bindings" $binding.apiPath) }}{{ fail "binding apiPath must be a bounded absolute lowercase path without /v1, trailing slash or reserved /bindings prefix" }}{{ end -}}
 {{- if or (eq $binding.apiPath "/override") (hasPrefix "/override/" $binding.apiPath) (eq $binding.apiPath "/mcp") (hasPrefix "/mcp/" $binding.apiPath) }}{{ fail "binding API paths cannot use reserved /override or /mcp prefixes" }}{{ end -}}
 {{- $prefix = $binding.apiPath -}}
+{{- end -}}
+{{- if $aggregateChat -}}
+{{- if not (and $binding.api $binding.local (eq (toJson $binding.profiles) `["openai-chat-completions-v1"]`)) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat-only API binding" }}{{ end -}}
+{{- if and (hasKey $binding "apiPath") (ne $prefix "/self-hosted/api") }}{{ fail "the selected self-hosted Chat binding must set routes.api.path to /self-hosted/api or omit it" }}{{ end -}}
+{{- $prefix = "/self-hosted/api" -}}
+{{- $_ := set $binding "discovery" false -}}
+{{- $_ := set $binding "aggregateChat" true -}}
+{{- $chatFound = true -}}
 {{- end -}}
 {{- if $binding.api -}}
 {{- range $existing := $prefixes -}}
@@ -237,20 +295,23 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $override := and (eq $source "override") (not (has "openai-codex-responses-v1" $binding.profiles)) -}}
 {{- $name := ternary "api-override" "api" $override -}}
 {{- $entryPrefix := ternary (printf "/override%s" $prefix) $prefix $override -}}
-{{- $apiEntries = append $apiEntries (dict "name" $name "id" (printf "api-%s%s" $id (ternary "-override" "" $override)) "mode" "api" "listener" "api-bindings" "prefix" $entryPrefix "source" $source "identityHeader" (ternary "authorization-neurwerk" "authorization" (eq $source "override"))) -}}
+{{- $entry := dict "name" $name "id" (printf "api-%s%s" $id (ternary "-override" "" $override)) "mode" "api" "listener" "api-bindings" "prefix" $entryPrefix "source" $source "identityHeader" (ternary "authorization-neurwerk" "authorization" (eq $source "override")) -}}
+{{- $apiEntries = append $apiEntries $entry -}}
 {{- end -}}
 {{- end -}}
 {{- $_ := set $binding "apiEntries" $apiEntries -}}
 {{- $effective = append $effective $binding -}}
 {{- end -}}
 {{- end -}}
+{{- if and $selfHosted.enabled (not $chatFound) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
 {{- if gt (len $hosts) 62 }}{{ fail "inspection supports at most 62 providers: Gateway API allows 64 listeners, including API and forward-proxy" }}{{ end -}}
 {{- if gt (len $destinations) 256 }}{{ fail "aggregate model destinations exceed 256" }}{{ end -}}
 {{- $localTargets := dict -}}
 {{- range $binding := $effective -}}
 {{- if $binding.local -}}
 {{- range $model := $binding.models -}}
-{{- $_ := set $localTargets $model.name (dict "binding_id" $binding.id "upstream_model" $model.upstreamModel "required_permissions" (get $binding.modelBindings $model.name).required_permissions "content_tracing_enabled" $model.contentTracingEnabled "normalize_stream_created" $binding.normalizeStreamCreated "upstreamURL" $binding.upstreamURL "provider" $binding.provider) -}}
+{{- $settings := get $binding.modelBindings $model.name -}}
+{{- $_ := set $localTargets $model.name (dict "binding_id" $binding.id "upstream_model" $model.upstreamModel "required_permissions" $settings.required_permissions "content_tracing_enabled" $model.contentTracingEnabled "normalize_stream_created" $settings.normalize_stream_created "upstreamURL" ($model.upstreamURL | default $binding.upstreamURL) "runtimeSecretRef" ($model.runtimeSecretRef | default dict) "provider" $binding.provider) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -261,6 +322,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $target := deepCopy (get $localTargets $binding.localReroute) -}}
 {{- $_ := set $binding "localRerouteBackend" (deepCopy $target) -}}
 {{- $_ := unset $target "upstreamURL" -}}{{- $_ := unset $target "provider" -}}
+{{- $_ := unset $target "runtimeSecretRef" -}}
 {{- $_ := set $targets $binding.localReroute $target -}}
 {{- range $name, $model := $binding.modelBindings }}{{ $_ := set $model "allowed_reroutes" (list $binding.localReroute) }}{{ end -}}
 {{- end -}}
@@ -290,6 +352,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- define "infra-agentgateway.aiRevision" -}}
 {{- if not (hasKey . "_gatewayRevision") -}}
 {{- $revision := dict "endpointAuthVersion" 1 "identityTelemetryVersion" 2 "admissionVersion" 6 "catalogVersion" 3 "bindings" (include "infra-agentgateway.aiBindings" . | fromJsonArray) "approvedOidcClients" .Values.aiGateway.approvedOidcClients "profiles" (.Files.Get "catalog/ai-profiles.yaml" | fromYaml) "models" (include "infra-agentgateway.effectiveModels" . | fromYamlArray) "mcp" (include "infra-agentgateway.effectiveMcpServers" . | fromYamlArray) -}}
+{{- if .Values.aiGateway.selfHosted.enabled }}{{ $_ := set $revision "native" (include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray) }}{{ end -}}
 {{- $_ := set . "_gatewayRevision" ($revision | toJson | sha256sum) -}}
 {{- end -}}
 {{- get . "_gatewayRevision" -}}

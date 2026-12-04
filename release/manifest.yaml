@@ -127,6 +127,24 @@ spec:
         handoff from the applications stage before selection.
       chartPrefixes:
       - charts/keycloak/realm-config/active-directory
+    - path: releases/agentgateway/native-secret-sync/whisper
+      status: included
+      reason: Optional Whisper backend credential delivery. Provision only a copy of the existing transcription
+        runtime key before enabling the native route.
+      chartPrefixes: []
+      prerequisites:
+      - name: openbao-stack-setup
+        version: 0.8.16
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
+    - path: releases/agentgateway/native-secret-sync/docling
+      status: included
+      reason: Optional Docling backend and managed caller credential delivery. Preserve the native runtime
+        key and prepare the scoped caller grant and verifier before activation.
+      chartPrefixes: []
+      prerequisites:
+      - name: openbao-stack-setup
+        version: 0.8.16
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
     - path: releases/docling/image-inspection-secret-sync
       status: included
       reason: Optional private image-reader credential delivery; provision the runtime and API key before
@@ -300,7 +318,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.9.0
+      version: 5.10.0
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
@@ -320,8 +338,8 @@ spec:
       appVersion: 0.12.0
     - path: charts/agentgateway-extproc
       name: agentgateway-extproc
-      version: 2.3.0
-      appVersion: 0.25.0
+      version: 2.4.1
+      appVersion: 0.25.1
     - path: charts/cert-manager/approval-policy
       name: infra-cert-manager-approval-policy
       version: 1.2.10
@@ -365,7 +383,7 @@ spec:
       version: 0.1.1
     - path: charts/docling
       name: docling
-      version: 0.6.0
+      version: 0.6.1
       appVersion: 1.38.2
     - path: charts/external-secrets
       name: infra-external-secrets
@@ -410,7 +428,7 @@ spec:
       appVersion: 0.12.0
     - path: charts/keycloak/oidc/agentgateway
       name: agentgateway
-      version: 2.0.2
+      version: 2.0.3
       appVersion: '1.0'
     - path: charts/keycloak/oidc/keycloak-api-key-bridge
       name: keycloak-api-key-bridge
@@ -435,7 +453,7 @@ spec:
       appVersion: 26.7.2
     - path: charts/keycloak-api-key-bridge
       name: auth-keycloak-api-key-bridge
-      version: 2.0.7
+      version: 2.0.8
       appVersion: 0.12.1
     - path: charts/kube-prometheus-stack
       name: monitor-kube-prometheus-stack
@@ -452,7 +470,7 @@ spec:
           sha256: 5ee4dc1695ec4784544a5d667530ad86bc89743031ec4e900652cb94bbd788aa
     - path: charts/langfuse
       name: monitor-langfuse
-      version: 2.0.42
+      version: 2.0.43
       appVersion: 4.28.1
       dependencyLock:
         digest: sha256:68156b8f74aa153f2e33eb76f6ac11e9277c1a8fe8073c3f37da8834a97292cc
@@ -551,15 +569,15 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.4.3
-      appVersion: 0.28.3
+      version: 2.4.4
+      appVersion: 0.28.4
     - path: charts/studio/shared
       name: studio-shared
       version: 1.0.0
     - path: charts/studio/web
       name: studio
-      version: 1.1.3
-      appVersion: 0.28.3
+      version: 1.1.4
+      appVersion: 0.28.4
     - path: charts/tailscale/access
       name: tailscale-access
       version: 0.1.1
@@ -904,7 +922,7 @@ spec:
       eligibility: included
       origins:
       - charts/kube-prometheus-stack/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.0@sha256:e8d95f365f6cd9b5650f4987633327be48542e0c8af7ba56f40bddcbfe724167
+    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.1@sha256:99b928f3207f54edfaaa811849ebe63026a9c8057e7eb8a77639d54d4c1cd347
       pinned: true
       eligibility: included
       origins:
@@ -931,17 +949,17 @@ spec:
       origins:
       - charts/pii-engine-model-sync/values.yaml
       - charts/pii-engine/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.28.3@sha256:1386074176e1b0ee285ea37f250c527a51f790a4e87f5a663de374cec3c1d584
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.28.4@sha256:00294c12db3f6af7a47208fd4135b92f19f600791dc1b37c73e53eda6be47fb4
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.28.3@sha256:2ba10204b477d4d6dc73ebb623bc9ea3224c89c0512e29d91522eb80fe6aaa43
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.28.4@sha256:edff229699a5d568848758aa355dab9ddc49930da1ff5be87e8b92a5cf0bc874
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.28.3@sha256:f5060b5dc78396b304a95a41f5f61adc605a5056b69bdcec3e6279b4d08264a4
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.28.4@sha256:cd394bf50b8dea10873a971dbae0f09444ed4bd916f9f63b0e39dcb50897004d
       pinned: true
       eligibility: included
       origins:

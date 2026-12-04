@@ -7,6 +7,12 @@ documentAttachments:
   count: 5
   pages: 2
 
+aiGateway:
+  selfHosted:
+    enabled: false
+    document:
+      enabled: false
+
 docling:
   enabled: false
   # Shared client-values selection; external runs the complete Serve API elsewhere.

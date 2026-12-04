@@ -1,0 +1,12 @@
+{{- if .Values.docling.gateway.registrationEnabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: extproc-docling-gateway-grant
+  namespace: auth-keycloak-api-key-bridge
+data:
+  grant.json: >-
+    {{ dict "version" 2 "id" "extproc-docling"
+      "name" "extproc-docling" "principal" (dict "kind" "service_account" "client_id" "extproc-docling")
+      "permissions" (list "llm:invoke" "model:self-hosted/docling-standard:invoke") | toJson }}
+{{- end }}

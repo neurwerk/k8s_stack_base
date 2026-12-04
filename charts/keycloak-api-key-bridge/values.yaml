@@ -19,7 +19,13 @@ authKeycloak:
 
 # Shared client values also supply the Gateway's opt-in discovery approvals.
 aiGateway:
+  selfHosted:
+    enabled: false
+    chatBindingId: ""
   approvedOidcClients: []
+docling:
+  gateway:
+    registrationEnabled: false
 self-hosted-api-providers: []
 external-api-providers: []
 external-subscription-providers: []

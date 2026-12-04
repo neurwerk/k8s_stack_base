@@ -3,6 +3,13 @@
   "type": "object",
   "not": {"required": ["mcp"]},
   "definitions": {
+    "runtimeSecretRef": {
+      "type": "object", "additionalProperties": false, "required": ["name", "key"],
+      "properties": {
+        "name": {"type": "string", "maxLength": 253, "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
+        "key": {"type": "string", "maxLength": 253, "pattern": "^[A-Za-z0-9._-]+$"}
+      }
+    },
     "mcpSourceClass": {
       "type": "string", "maxLength": 64, "pattern": "^MCP_TOOL_[A-Z0-9_]+$"
     },
@@ -134,6 +141,51 @@
         "enabled": {"const": true},
         "apiPort": {"type": "integer", "minimum": 1, "maximum": 65535},
         "proxy": {"type": "object"},
+        "selfHosted": {
+          "type": "object", "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "chatBindingId": {"type": "string", "maxLength": 32},
+            "runtimes": {
+              "type": "object", "additionalProperties": false,
+              "patternProperties": {
+                "^(tts-german|vad-general|diarization-general|ner-(german|english)-(predict|extract)|ner-multilingual-extract)$": {
+                  "type": "object", "additionalProperties": false,
+                  "required": ["upstreamURL", "address"],
+                  "properties": {
+                    "upstreamURL": {"type": "string", "maxLength": 512},
+                    "address": {"type": "string", "maxLength": 15},
+                    "allowHttp": {"type": "boolean"},
+                    "caConfigMap": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
+                    "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
+                    "upstreamModel": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$"},
+                    "recipe": {"enum": ["kokoro", "chatterbox"]},
+                    "principalId": {"type": "string", "maxLength": 36}
+                  }
+                }
+              }
+            },
+            "transcription": {
+              "type": "object", "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "upstreamURL": {"type": "string", "maxLength": 512},
+                "upstreamModel": {"type": "string", "maxLength": 128, "pattern": "^([A-Za-z0-9][A-Za-z0-9._/-]*)?$"},
+                "maxFileBytes": {"type": "integer", "minimum": 1, "maximum": 26214400},
+                "maxRequestBytes": {"type": "integer", "minimum": 1, "maximum": 27262976},
+                "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"}
+              }
+            },
+            "document": {
+              "type": "object", "additionalProperties": false,
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "address": {"type": "string", "maxLength": 15},
+                "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"}
+              }
+            }
+          }
+        },
         "approvedOidcClients": {
           "type": ["array", "null"], "maxItems": 32,
           "items": {

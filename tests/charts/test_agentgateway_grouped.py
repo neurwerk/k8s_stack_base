@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import unittest
 
 from celpy import Environment, celtypes, json_to_cel
@@ -360,7 +361,17 @@ class GroupedGatewayTests(unittest.TestCase):
 
     def test_discovery_scope_and_bridge_inputs(self):
         values = binding_values()
-        values["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/local/api"
+        values["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/self-hosted/api"
+        values["aiGateway"]["selfHosted"] = {
+            "enabled": True, "chatBindingId": "local",
+            "transcription": {"enabled": True, "upstreamURL": "https://whisper.example.test",
+                              "upstreamModel": "runtime/whisper"},
+            "document": {"enabled": True},
+        }
+        values["docling"] = {"enabled": True}
+        values["authKeycloak"]["agentgatewayClientRoles"] += [
+            "model:self-hosted/stt-general:invoke", "model:self-hosted/docling-standard:invoke",
+        ]
         values["external-api-providers"][1]["enabled"] = False
         codex = {
             "id": "codex", "enabled": True, "providerId": "openai",
@@ -373,12 +384,20 @@ class GroupedGatewayTests(unittest.TestCase):
         values["authKeycloak"]["agentgatewayClientRoles"].append("model:codex-chat:invoke")
         values["aiGateway"]["approvedOidcClients"] = [
             {"clientId": "addon-one", "bindings": ["openai"]},
-            {"clientId": "addon-two", "bindings": ["local"]},
+            {"clientId": "addon-two", "bindings": ["local", "self-hosted"]},
             {"clientId": "addon-three", "bindings": ["codex"]},
         ]
         rendered = render("agentgateway", values)
-        for binding, prefix in [("openai", "/bindings/openai"), ("local", "/local/api"),
-                                ("codex", "/bindings/codex")]:
+        self.assertNotIn("/local/api", rendered.stdout)
+        self.assertNotIn("ai-local-model-discovery", rendered.stdout)
+        old_mount = copy.deepcopy(values)
+        old_mount["self-hosted-api-providers"][0]["routes"]["api"]["path"] = "/local/api"
+        rejected = render("agentgateway", old_mount, check=False)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn("must set routes.api.path to /self-hosted/api or omit it", rejected.stderr)
+        for binding, prefix in [("openai", "/bindings/openai"),
+                                 ("self-hosted", "/self-hosted/api"),
+                                 ("codex", "/bindings/codex")]:
             route = resource(rendered, "HTTPRoute", f"ai-{binding}-model-discovery")
             first, second = route["spec"]["rules"]
             self.assertEqual(first["matches"][0]["path"]["value"], prefix + "/v1/models")
@@ -390,9 +409,30 @@ class GroupedGatewayTests(unittest.TestCase):
             self.assertIn(prefix + "/v1/models/", expression)
             self.assertIn('metadata.neurwerk_identity.method == "GET"', expression)
             self.assertNotIn("model:model/", expression)
+        owners = {item["id"]: item for item in catalog(rendered)["self-hosted-api-providers"]}
+        self.assertEqual([item["id"] for item in owners["local"]["destinations"]], ["local-chat"])
+        self.assertEqual(owners["local"]["routes"][0]["id"], "api-local")
+        self.assertTrue(owners["local"]["routes"][0]["url"].endswith("/self-hosted/api/v1/chat/completions"))
+        self.assertEqual(owners["local"]["destinations"][0]["endpoint_ids"], ["api-local"])
+        self.assertEqual(owners["self-hosted"]["destinations"], [])
+        self.assertEqual(owners["self-hosted"]["routes"][0]["id"], "api-self-hosted")
+        self.assertTrue(owners["self-hosted"]["routes"][0]["url"].endswith("/self-hosted/api/v1"))
+        self.assertEqual(owners["self-hosted"]["routes"][0]["projection_destination_ids"],
+                         ["local-chat", "self-hosted/docling-standard", "self-hosted/stt-general"])
+        self.assertEqual(len({route["url"] for entry in owners.values() for route in entry["routes"]}), 4)
+        self.assertEqual([item["id"] for item in owners["whisper"]["destinations"]],
+                         ["self-hosted/stt-general"])
+        backend = resource(rendered, "AgentgatewayBackend", "ai-native-whisper")
+        self.assertEqual(backend["spec"]["policies"]["transformation"], {
+            "request": {"remove": ["x-neurwerk-native-admission"]},
+            "response": {"remove": ["x-neurwerk-native-admission"]},
+        })
+        published = resource(rendered, "ConfigMap", "agentgateway-access-catalog")
+        self.assertNotIn("model:self-hosted/stt-general:invoke", published["data"]["values.yaml"])
         bridge = render("keycloak-api-key-bridge", values)
         mapping = json.loads(env_value(bridge, "KEYCLOAK_API_KEY_BRIDGE_GATEWAY_CALLER_OIDC_CLIENTS_BY_BINDING"))
-        self.assertEqual(mapping, {"openai": ["addon-one"], "local": ["addon-two"], "openrouter": [],
+        self.assertEqual(mapping, {"openai": ["addon-one"], "openrouter": [],
+                                   "self-hosted": ["addon-two"],
                                    "codex": ["addon-three"]})
         env = resource(bridge, "Deployment", "auth-keycloak-api-key-bridge-deployment")["spec"]["template"]["spec"]["containers"][0]["env"]
         self.assertFalse(any(item["name"] in {
@@ -406,7 +446,90 @@ class GroupedGatewayTests(unittest.TestCase):
                 bridge = render("keycloak-api-key-bridge", values)
                 mapping = json.loads(env_value(
                     bridge, "KEYCLOAK_API_KEY_BRIDGE_GATEWAY_CALLER_OIDC_CLIENTS_BY_BINDING"))
-                self.assertEqual(mapping, {"openai": ["addon-one"], "local": ["addon-two"], "openrouter": []})
+                self.assertEqual(mapping, {"openai": ["addon-one"],
+                                           "openrouter": [], "self-hosted": ["addon-two"]})
+
+        codex["enabled"] = codex["routes"]["api"]["enabled"] = True
+        cases = [
+            ("tts-german", "audio-speech", "/audio/speech", "/v1/audio/speech"),
+            ("tts-german", "audio-voices", "/audio/voices", "/v1/audio/voices"),
+            ("vad-general", "audio-speech-timestamps", "/audio/speech/timestamps", "/v1/audio/speech/timestamps"),
+            ("diarization-general", "audio-diarization-stream", "/audio/diarization/stream", "/v1/diarization/stream"),
+            ("ner-german-predict", "ner-predict", "/models/ner-german:predict", "/v1/models/ner-german:predict"),
+            ("ner-english-predict", "ner-predict", "/models/ner-english:predict", "/v1/models/ner-english:predict"),
+            ("ner-german-extract", "ner-extract", "/models/ner-german:extract", "/extract"),
+            ("ner-english-extract", "ner-extract", "/models/ner-english:extract", "/extract"),
+            ("ner-multilingual-extract", "ner-extract", "/models/ner-multilingual:extract", "/extract"),
+        ]
+        runtimes = {}
+        for ident, _, _, _ in cases:
+            runtimes.setdefault(ident, {"upstreamURL": f"https://{ident}.example.test",
+                                        "address": f"10.0.0.{len(runtimes) + 1}"})
+        runtimes["tts-german"].update(recipe="kokoro", upstreamModel="tts-german")
+        runtimes["diarization-general"].update(
+            principalId="12345678-0000-0000-0000-000000000001",
+            runtimeSecretRef={"name": "diarization-test", "key": "api-key"},
+        )
+        values["aiGateway"]["selfHosted"]["runtimes"] = runtimes
+        models = {
+            "llm-general": "http://10.0.0.20:8080/v1",
+            "vlm-general": "https://vlm-general.example.test/v1",
+            "vlm-documents": "https://vlm-documents.example.test:8443/api/v1/",
+            "vlm-images": "https://vlm-images.example.test",
+        }
+        binding = values["self-hosted-api-providers"][0]
+        binding["models"] += [{"name": ident, "upstreamModel": f"runtime/{ident}", "upstreamURL": url}
+                              for ident, url in models.items()]
+        native_ids = {f"self-hosted/{ident.removesuffix('-extract').removesuffix('-predict')}"
+                      for ident in runtimes}
+        values["authKeycloak"]["agentgatewayClientRoles"] += [
+            f"model:{ident}:invoke" for ident in sorted(native_ids | set(models))
+        ]
+        rendered = render("agentgateway", values)
+        owners = {item["id"]: item for item in catalog(rendered)["self-hosted-api-providers"]}
+        self.assertEqual(set(owners["self-hosted"]["routes"][0]["projection_destination_ids"]),
+                         native_ids | set(models) | {"local-chat", "self-hosted/stt-general",
+                                                   "self-hosted/docling-standard"})
+        self.assertEqual(owners["ner-german"]["destinations"][0]["endpoint_ids"],
+                         ["api-ner-german-extract", "api-ner-german-predict"])
+        self.assertEqual(len(owners["ner-german"]["destinations"]), 1)
+        bases = {item["spec"]["baseURL"] for item in documents(rendered)
+                 if item["kind"] == "AgentgatewayModel" and item["spec"].get("visibility") == "Internal"
+                 and any(ref["name"] == "ai-local-api" for ref in item["spec"]["parentRefs"])}
+        self.assertTrue(set(models.values()) <= bases)
+        for override, error in [
+            ({"upstreamURL": "https://127.0.0.1/v1"}, "approved DNS host or an explicit private local address"),
+            ({"upstreamURL": "https://model.example.test/v1?token=synthetic"}, "without credentials, query or fragment"),
+            ({"upstreamURL": "http://10.0.0.20/v1", "runtimeSecretRef": {"name": "example-model", "key": "api-key"}},
+             "runtimeSecretRef requires exactly name and key and verified HTTPS"),
+        ]:
+            with self.subTest(model_override=override):
+                invalid = copy.deepcopy(values)
+                invalid["self-hosted-api-providers"][0]["models"][-1].update(override)
+                rejected = render("agentgateway", invalid, check=False)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn(error, rejected.stderr)
+        for ident, operation, path, upstream in cases:
+            with self.subTest(operation=operation, destination=ident):
+                name = f"ai-native-{ident}"
+                rule = next(rule for rule in resource(rendered, "HTTPRoute", name)["spec"]["rules"]
+                            if rule["name"] == operation)
+                self.assertEqual(rule["matches"], [{
+                    "method": "GET" if operation in {"audio-voices", "audio-diarization-stream"} else "POST",
+                    "path": {"type": "Exact", "value": "/self-hosted/api/v1" + path},
+                }])
+                self.assertEqual(rule["filters"][0]["urlRewrite"]["path"]["replaceFullPath"], upstream)
+                backend = resource(rendered, "AgentgatewayBackend", name)["spec"]
+                self.assertEqual(backend["static"]["host"], runtimes[ident]["address"])
+                self.assertEqual(backend["policies"]["tls"]["verifySubjectAltNames"],
+                                 [f"{ident}.example.test"])
+                self.assertEqual("auth" in backend["policies"], ident == "diarization-general")
+        ws = resource(rendered, "AgentgatewayPolicy", "ai-native-diarization-general-processing")["spec"]["traffic"]
+        self.assertEqual(ws["extProc"]["conditional"][0]["policy"]["processingOptions"]["requestBodyMode"], "None")
+        self.assertIn('credential_kind == "managed"', ws["authorization"]["policy"]["matchExpressions"][0])
+        published = resource(rendered, "ConfigMap", "agentgateway-access-catalog")
+        for ident in native_ids:
+            self.assertNotIn(f"model:{ident}:invoke", published["data"]["values.yaml"])
 
     def test_capacity_and_constant_shared_policy(self):
         for count in [9, 33, 256]:
@@ -529,18 +652,57 @@ class CredentialModeTests(unittest.TestCase):
         for enabled in (False, True):
             values = binding_values()
             values["external-api-providers"][0]["localReroute"] = "local-chat"
+            values["aiGateway"]["selfHosted"] = {
+                "enabled": True, "chatBindingId": "local",
+                "transcription": {"enabled": True, "upstreamURL": "https://whisper.example.test",
+                                  "upstreamModel": "runtime/whisper"},
+            }
+            values["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/stt-general:invoke")
             if enabled:
                 values["self-hosted-api-providers"][0]["normalizeStreamCreated"] = True
             rendered = render("agentgateway", values)
+            route = resource(rendered, "HTTPRoute", "ai-local-api")
+            rule, = route["spec"]["rules"]
+            self.assertEqual(rule["matches"], [
+                {"method": "POST", "path": {"type": "PathPrefix", "value": "/self-hosted/api"}},
+            ])
+            self.assertEqual(rule["backendRefs"],
+                             [{"group": "agentgateway.dev", "kind": "AgentgatewayModel", "name": "*"}])
+            native = resource(rendered, "AgentgatewayPolicy", "ai-native-whisper-processing")
+            processor, = native["spec"]["traffic"]["extProc"]["conditional"]
+            self.assertIn("neurwerk.native_admission", processor["policy"]["metadataContext"])
+            self.assertNotIn("neurwerk.destination_policy", processor["policy"]["metadataContext"])
             for binding in ("local", "openai"):
                 policy = resource(rendered, "AgentgatewayPolicy", f"ai-{binding}-api-processing")
-                branches = policy["spec"]["traffic"]["extProc"]["conditional"]
+                traffic = policy["spec"]["traffic"]
+                branches = traffic["extProc"]["conditional"]
+                if binding == "local":
+                    expression, = traffic["authorization"]["policy"]["matchExpressions"]
+                    revision = re.search(r'policy_revision == "([a-f0-9]+)"', expression).group(1)
+                    for method, path, allowed in (
+                        ("POST", "/local/api/v1/chat/completions", False),
+                        ("POST", "/self-hosted/api/v1/chat/completions", True),
+                        ("POST", "/self-hosted/api/v1/chat/completions/extra", False),
+                        ("POST", "/self-hosted/api/v1/audio/transcriptions", False),
+                        ("GET", "/self-hosted/api/v1/chat/completions", False),
+                    ):
+                        identity = {
+                            "contract_version": 1, "policy_revision": revision, "entry_mode": "api",
+                            "principal_id": "synthetic-caller", "method": method, "path": path,
+                            "permissions": ["llm:invoke", "model:local-chat:invoke"],
+                            "provider_credential_source": "none", "provider_headers": [],
+                        }
+                        self.assertEqual(self.value(expression, {"jwt": {}, "metadata": {
+                            "neurwerk_identity": identity}}), allowed, (method, path))
                 for branch in branches:
                     metadata = branch["policy"]["metadataContext"]["neurwerk.destination_policy"]
                     models = self.value(metadata["model_bindings"], {})
                     targets = self.value(metadata["reroute_targets"], {})
                     if binding == "local":
                         self.assertIs(models["local-chat"]["normalize_stream_created"], enabled)
+                        context = metadata["request_context"]
+                        self.assertIn('"/self-hosted/api"', context)
+                        self.assertNotIn('"/local/api"', context)
                     else:
                         self.assertIs(models["example-chat"]["normalize_stream_created"], False)
                         self.assertIs(targets["local-chat"]["normalize_stream_created"], enabled)

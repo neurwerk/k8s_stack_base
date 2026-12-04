@@ -21,6 +21,51 @@ openai-responses-v1:
       restoration_scope: request
       limitations: ["JSON and SSE only; persistent history and WebSocket operations are unqualified."]
   limitations: ["Browser proxy challenges are unsupported.", "Restoration mappings are request-local; opaque continuation is unsupported."]
+openai-audio-transcriptions-v1:
+  revision: "1"
+  operations:
+    - {id: audio-transcriptions, support: unknown, restoration_scope: none, limitations: ["POST /audio/transcriptions; multipart audio."]}
+  limitations: ["Native transcription; no PII processing."]
+openai-audio-speech-v1:
+  revision: "1"
+  operations:
+    - {id: audio-speech, support: unknown, restoration_scope: none, limitations: ["Native JSON speech request and audio response."]}
+  limitations: ["No PII processing. Streaming formats depend on the assigned recipe."]
+kokoro-audio-voices-v1:
+  revision: "1"
+  operations:
+    - {id: audio-voices, support: unknown, restoration_scope: none, limitations: ["Available on Kokoro assignments only."]}
+  limitations: ["Lists the assigned runtime's public voice choices."]
+silero-audio-timestamps-v1:
+  revision: "1"
+  operations:
+    - {id: audio-speech-timestamps, support: unknown, restoration_scope: none, limitations: ["WAV file multipart input."]}
+  limitations: ["Speech boundaries only; no transcription or PII processing."]
+nemotron-diarization-stream-v1:
+  revision: "1"
+  operations:
+    - {id: audio-diarization-stream, support: unknown, restoration_scope: none, limitations: ["Authenticated WebSocket; one assigned application principal."]}
+  limitations: ["Native stateful frames are forwarded to one worker."]
+kserve-ner-v1:
+  revision: "1"
+  operations:
+    - {id: ner-predict, support: unknown, restoration_scope: none, limitations: ["Native KServe JSON instances and per-token predictions."]}
+  limitations: ["Returns probabilities rather than character spans."]
+gliner-ner-v1:
+  revision: "1"
+  operations:
+    - {id: ner-extract, support: unknown, restoration_scope: none, limitations: ["Native GLiNER JSON text and entity spans."]}
+  limitations: ["Native entity extraction; no gateway PII processing."]
+docling-serve-v1:
+  revision: "1"
+  operations:
+    - {id: document-file, support: unknown, restoration_scope: none, limitations: ["POST /document/file."]}
+    - {id: document-source, support: unknown, restoration_scope: none, limitations: ["POST /document/source."]}
+    - {id: document-file-async, support: unknown, restoration_scope: none, limitations: ["POST /document/file/async."]}
+    - {id: document-source-async, support: unknown, restoration_scope: none, limitations: ["POST /document/source/async."]}
+    - {id: document-status, support: unknown, restoration_scope: none, limitations: ["GET /document/status/{task_id}."]}
+    - {id: document-result, support: unknown, restoration_scope: none, limitations: ["GET /document/result/{task_id}."]}
+  limitations: ["Native document conversion; no PII processing."]
 openai-codex-responses-v1:
   providers: [OpenAI]
   credentialHeader: authorization
