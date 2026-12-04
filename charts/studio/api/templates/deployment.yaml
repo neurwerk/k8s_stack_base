@@ -80,6 +80,10 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
+      {{- with .Values.frontendStudio.api.downloads }}
+      annotations:
+        checksum/downloads: {{ mustToJson . | sha256sum | quote }}
+      {{- end }}
       labels:
         app.kubernetes.io/name: studio-api
         app.kubernetes.io/instance: {{ .Release.Name }}
@@ -136,6 +140,13 @@ spec:
           env:
             - name: K8S_STUDIO_LOG_LEVEL
               value: {{ .Values.frontendStudio.api.logLevel | quote }}
+            {{- if .Values.frontendStudio.api.downloads }}
+            - name: K8S_STUDIO_DOWNLOADS
+              valueFrom:
+                configMapKeyRef:
+                  name: frontend-studio-downloads
+                  key: entries.json
+            {{- end }}
             - name: K8S_STUDIO_PII_ENGINE_URL
               value: {{ .Values.frontendStudio.api.piiEngineUrl | quote }}
             - name: K8S_STUDIO_PII_ENGINE_CA_CERT
