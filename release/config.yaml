@@ -137,6 +137,15 @@ packages:
     - name: openbao-stack-setup
       version: 0.8.16
       source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
+  - path: releases/agentgateway/native-secret-sync/kokoro-gliner
+    status: included
+    reason: Optional delivery of separate existing German TTS and multilingual NER runtime keys
+      to the gateway before enabling either native route.
+    chartPrefixes: []
+    prerequisites:
+    - name: openbao-stack-setup
+      version: 0.8.17
+      source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/4f9ba1dfbcfa6fdcc0f3f607ad3fc4a1979fe824
   - path: releases/agentgateway/native-secret-sync/docling
     status: included
     reason: Optional Docling backend and managed caller credential delivery. Preserve the native
