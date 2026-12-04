@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import unittest
 
 from celpy import Environment, celtypes, json_to_cel
@@ -564,15 +565,38 @@ class CredentialModeTests(unittest.TestCase):
             rendered = render("agentgateway", values)
             route = resource(rendered, "HTTPRoute", "ai-local-api")
             rule, = route["spec"]["rules"]
-            self.assertEqual([match["path"]["value"] for match in rule["matches"]],
-                             ["/local/api", "/self-hosted/api/v1/chat/completions"])
+            self.assertEqual(rule["matches"], [
+                {"method": "POST", "path": {"type": "PathPrefix", "value": "/local/api"}},
+                {"method": "POST", "path": {"type": "PathPrefix", "value": "/self-hosted/api"}},
+            ])
+            self.assertEqual(rule["backendRefs"],
+                             [{"group": "agentgateway.dev", "kind": "AgentgatewayModel", "name": "*"}])
             native = resource(rendered, "AgentgatewayPolicy", "ai-native-whisper-processing")
             processor, = native["spec"]["traffic"]["extProc"]["conditional"]
             self.assertIn("neurwerk.native_admission", processor["policy"]["metadataContext"])
             self.assertNotIn("neurwerk.destination_policy", processor["policy"]["metadataContext"])
             for binding in ("local", "openai"):
                 policy = resource(rendered, "AgentgatewayPolicy", f"ai-{binding}-api-processing")
-                branches = policy["spec"]["traffic"]["extProc"]["conditional"]
+                traffic = policy["spec"]["traffic"]
+                branches = traffic["extProc"]["conditional"]
+                if binding == "local":
+                    expression, = traffic["authorization"]["policy"]["matchExpressions"]
+                    revision = re.search(r'policy_revision == "([a-f0-9]+)"', expression).group(1)
+                    for method, path, allowed in (
+                        ("POST", "/local/api/v1/chat/completions", True),
+                        ("POST", "/self-hosted/api/v1/chat/completions", True),
+                        ("POST", "/self-hosted/api/v1/chat/completions/extra", False),
+                        ("POST", "/self-hosted/api/v1/audio/transcriptions", False),
+                        ("GET", "/self-hosted/api/v1/chat/completions", False),
+                    ):
+                        identity = {
+                            "contract_version": 1, "policy_revision": revision, "entry_mode": "api",
+                            "principal_id": "synthetic-caller", "method": method, "path": path,
+                            "permissions": ["llm:invoke", "model:local-chat:invoke"],
+                            "provider_credential_source": "none", "provider_headers": [],
+                        }
+                        self.assertEqual(self.value(expression, {"jwt": {}, "metadata": {
+                            "neurwerk_identity": identity}}), allowed, (method, path))
                 for branch in branches:
                     metadata = branch["policy"]["metadataContext"]["neurwerk.destination_policy"]
                     models = self.value(metadata["model_bindings"], {})

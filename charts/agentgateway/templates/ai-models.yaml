@@ -27,7 +27,8 @@ spec:
           path: {type: PathPrefix, value: {{ $entry.prefix | quote }}}
         {{- with $entry.chatAlias }}
         - method: POST
-          path: {type: Exact, value: {{ printf "%s/v1/chat/completions" . | quote }}}
+          # AgentgatewayModel routing requires a prefix; the operation policy admits the exact chat path.
+          path: {type: PathPrefix, value: {{ . | quote }}}
         {{- end }}
       backendRefs:
         - {group: agentgateway.dev, kind: AgentgatewayModel, name: "*"}

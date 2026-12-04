@@ -5,7 +5,7 @@
 {{- fail "bridge is PostgreSQL-only; remove legacy postgres.enabled, persistence and config.database_url values" }}
 {{- end }}
 {{- $registrations := .Values.authKeycloakApiKeyBridge.managedRegistrations | default list }}
-{{- if .Values.docling.gateway.enabled }}
+{{- if .Values.docling.gateway.registrationEnabled }}
 {{- $registrations = append $registrations (dict "grantConfigMap" "extproc-docling-gateway-grant" "grantKey" "grant.json"
   "verifierSecret" "extproc-docling-gateway-verifier" "verifierKey" "sha256") }}
 {{- end }}

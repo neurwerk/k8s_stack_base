@@ -145,6 +145,8 @@ docling:
   enabled: false
   mode: internal
   gateway:
+    # Stage the managed identity and verifier before switching this caller.
+    registrationEnabled: false
     enabled: false
   external:
     # Complete private Docling Serve origin. HTTPS verification remains enabled.

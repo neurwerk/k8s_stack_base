@@ -1,7 +1,7 @@
-{{- if .Values.docling.gateway.enabled }}
+{{- if .Values.docling.gateway.registrationEnabled }}
 {{- $roles := list "llm:invoke" "model:self-hosted/docling-standard:invoke" }}
 {{- if not (has (last $roles) (include "keycloak-agentgateway.effectiveRoles" . | fromYamlArray)) }}
-{{- fail "Docling gateway mode requires the Docling invocation role" }}
+{{- fail "Docling gateway registration requires the Docling invocation role" }}
 {{- end }}
 apiVersion: batch/v1
 kind: Job

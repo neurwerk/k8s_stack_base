@@ -92,12 +92,23 @@ class DoclingTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
 
         migrated = gateway_test.binding_values()
+        migrated["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/docling-standard:invoke")
+        migrated["docling"] = {"enabled": True, "gateway": {"registrationEnabled": True}}
+        migrated["infraAgentgatewayWrapper"] = {"hostname": "gateway.example.test"}
+        staged_processor = render("agentgateway-extproc", migrated)
+        self.assertIn("monitor-agentgateway-extproc-docling-secret", staged_processor.stdout)
+        self.assertNotIn("extproc-docling-gateway-key", staged_processor.stdout)
+        bridge = render("keycloak-api-key-bridge", migrated)
+        registration = resource(bridge, "ConfigMap", "extproc-docling-gateway-grant")
+        self.assertEqual(json.loads(registration["data"]["grant.json"])["permissions"],
+                         ["llm:invoke", "model:self-hosted/docling-standard:invoke"])
+        self.assertIn("extproc-docling-gateway-verifier", bridge.stdout)
+        oidc = render("keycloak/oidc/agentgateway", migrated)
+        resource(oidc, "Job", "auth-keycloak-extproc-docling-oidc-job")
         migrated["aiGateway"]["selfHosted"] = {
             "enabled": True, "chatBindingId": "local", "document": {"enabled": True},
         }
-        migrated["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/docling-standard:invoke")
-        migrated["docling"] = {"enabled": True, "gateway": {"enabled": True}}
-        migrated["infraAgentgatewayWrapper"] = {"hostname": "gateway.example.test"}
+        migrated["docling"]["gateway"]["enabled"] = True
         processor = render("agentgateway-extproc", migrated)
         self.assertEqual(env_value(processor, "EXTPROC_DOCLING__GATEWAY_BASE_URL"),
                          "https://gateway.example.test")

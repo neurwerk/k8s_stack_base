@@ -1,4 +1,4 @@
-{{- if .Values.docling.gateway.enabled }}
+{{- if .Values.docling.gateway.registrationEnabled }}
 apiVersion: v1
 kind: ConfigMap
 metadata:

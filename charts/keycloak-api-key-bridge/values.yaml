@@ -24,7 +24,7 @@ aiGateway:
   approvedOidcClients: []
 docling:
   gateway:
-    enabled: false
+    registrationEnabled: false
 self-hosted-api-providers: []
 external-api-providers: []
 external-subscription-providers: []
