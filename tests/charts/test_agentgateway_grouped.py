@@ -531,6 +531,78 @@ class GroupedGatewayTests(unittest.TestCase):
         for ident in native_ids:
             self.assertNotIn(f"model:{ident}:invoke", published["data"]["values.yaml"])
 
+        diarization = runtimes["diarization-general"]
+        managed_id = diarization["principalId"]
+        user_id = "12345678-0000-0000-0000-000000000002"
+        grant = "model:self-hosted/diarization-general:invoke"
+        path = "/self-hosted/api/v1/audio/diarization/stream"
+        request = {"method": "GET", "path": path, "pathAndQuery": path, "headers": {
+            "connection": "Upgrade", "upgrade": "websocket", "sec-websocket-version": "13",
+            "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==",
+        }}
+        jwt = {"sub": user_id, "sid": user_id, "azp": "agentgateway", "typ": "Bearer",
+               "resource_access": {"agentgateway": {"roles": ["llm:invoke", grant]}}}
+        for owner_aware, managed in [(False, True), (True, True), (True, False)]:
+            if owner_aware:
+                diarization.pop("runtimeSecretRef", None)
+                diarization.update(sessionOwnership="gateway-principal",
+                                   gatewayRuntimeSecretRef={"name": "diarization-gateway", "key": "api-key"})
+            if not managed:
+                diarization.pop("principalId")
+            rendered = render("agentgateway", values)
+            route = resource(rendered, "HTTPRoute", "ai-native-diarization-general")["spec"]["rules"][0]
+            upstream = "/v1/diarization/gateway/stream" if owner_aware else "/v1/diarization/stream"
+            self.assertEqual(route["filters"][0]["urlRewrite"]["path"]["replaceFullPath"], upstream)
+            backend = resource(rendered, "AgentgatewayBackend", "ai-native-diarization-general")["spec"]["policies"]
+            headers = backend["transformation"]["request"]
+            if owner_aware:
+                self.assertEqual(backend["auth"]["secretRef"], diarization["gatewayRuntimeSecretRef"])
+                self.assertEqual(headers["set"], [{"name": "x-neurwerk-diarization-owner",
+                                                   "value": "metadata.neurwerk_identity.principal_id"}])
+            else:
+                self.assertIn("x-neurwerk-diarization-owner", headers["remove"])
+                self.assertNotIn("set", headers)
+            catalog_data = catalog(rendered)
+            entry = next(item for item in catalog_data["self-hosted-api-providers"]
+                         if item["id"] == "diarization-general")
+            self.assertEqual(entry["routes"][0]["caller_auth_modes"],
+                             ["neurwerk_bearer", "oidc_bearer"] if owner_aware else ["neurwerk_bearer"])
+            profile = next(p for p in catalog_data["profiles"] if p["id"] == "nemotron-diarization-stream-v1")
+            self.assertTrue(any("GET wss://" in text and path in text for text in profile["limitations"]))
+            traffic = resource(rendered, "AgentgatewayPolicy", "ai-admission-api-bindings")["spec"]["traffic"]
+            expression, = traffic["authorization"]["policy"]["matchExpressions"]
+            for claims, kind, principal, permissions, allowed in [
+                (jwt, "", "", [], owner_aware),
+                ({**jwt, "client_id": "service"}, "", "", [], False),
+                ({**jwt, "preferred_username": "service-account-app"}, "", "", [], False),
+                ({key: value for key, value in jwt.items() if key != "sid"}, "", "", [], False),
+                ({}, "personal", user_id, ["llm:invoke", grant], owner_aware),
+                ({}, "personal", "invalid-owner", ["llm:invoke", grant], False),
+                ({}, "personal", user_id, ["llm:invoke"], False),
+                ({}, "managed", managed_id, ["llm:invoke", grant], managed),
+                ({}, "managed", user_id, ["llm:invoke", grant], False),
+            ]:
+                with self.subTest(owner_aware=owner_aware, managed=managed, claims=claims, kind=kind):
+                    context = {"jwt": claims, "request": request, "extauthz": {
+                        "contract_version": 1, "principal_id": principal, "credential_id": "synthetic",
+                        "credential_kind": kind, "permissions": permissions,
+                    }}
+                    self.assertEqual(CredentialModeTests.value(expression, context), allowed)
+
+        for docling, budget_mib, transport_bytes in [(False, 52, 52 * 1024**2 + 65536), (True, 56, 68222976)]:
+            with self.subTest(docling=docling):
+                processor = render("agentgateway-extproc", {
+                    "docling": {"enabled": docling},
+                    "aiGateway": {"selfHosted": {
+                        "enabled": True, "transcription": {"enabled": True},
+                        "document": {"enabled": docling},
+                    }},
+                })
+                self.assertEqual(env_value(processor, "EXTPROC_NATIVE__MAX_REQUEST_BYTES"),
+                                 str(budget_mib * 1024**2))
+                self.assertEqual(env_value(processor, "EXTPROC_NATIVE__WHISPER_MAX_REQUEST_BYTES"), str(26 * 1024**2))
+                self.assertEqual(env_value(processor, "EXTPROC_GRPC_MAX_RECEIVE_MESSAGE_BYTES"), str(transport_bytes))
+
     def test_capacity_and_constant_shared_policy(self):
         for count in [9, 33, 256]:
             rendered = render("agentgateway", capacity_values(count))

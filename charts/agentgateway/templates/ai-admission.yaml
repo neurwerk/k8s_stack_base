@@ -113,9 +113,8 @@ spec:
              {{- if and (not $proxy) $.Values.aiGateway.selfHosted.enabled (hasKey $.Values.aiGateway.selfHosted.runtimes "diarization-general") }}
              || (request.path == "/self-hosted/api/v1/audio/diarization/stream" &&
                  {{ include "infra-agentgateway.nativeWebSocketCondition" $ | trim | nindent 16 }} &&
-                 !has(jwt.sub) && extauthz.credential_kind == "managed" &&
-                 extauthz.principal_id == {{ (index $.Values.aiGateway.selfHosted.runtimes "diarization-general").principalId | toJson }} &&
-                 "model:self-hosted/diarization-general:invoke" in extauthz.permissions)
+                 {{ include "infra-agentgateway.diarizationCaller" (dict "settings" (index $.Values.aiGateway.selfHosted.runtimes "diarization-general") "identity" "extauthz") | nindent 16 }} &&
+                 "model:self-hosted/diarization-general:invoke" in (has(jwt.sub) ? jwt.resource_access.agentgateway.roles : extauthz.permissions))
              {{- end }})
             {{- if $proxy }}
             && request.host in {{ list $listener.host (printf "%s:443" $listener.host) | toJson }}
