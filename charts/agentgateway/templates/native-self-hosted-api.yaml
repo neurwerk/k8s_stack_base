@@ -125,7 +125,7 @@ spec:
             value: 'metadata.neurwerk_identity.principal_id'
         {{- end }}
       response:
-        remove: [x-neurwerk-native-admission]
+        remove: [x-neurwerk-native-admission{{ if and $binding.privateHttpBearerAllowed (not $binding.tls) $binding.runtimeSecretRef }}, location{{ end }}]
     {{- if $binding.tls }}
     tls:
       sni: {{ $binding.host | quote }}

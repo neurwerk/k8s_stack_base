@@ -88,6 +88,7 @@
   "profile" $profile "credentialHeader" "authorization" "fixedAddress" true
   "upstreamURL" $settings.upstreamURL "address" $settings.address "allowHttp" $settings.allowHttp
   "caConfigMap" $settings.caConfigMap "principalId" $settings.principalId "sessionOwnership" $settings.sessionOwnership
+  "privateHttpBearerAllowed" (or (eq $id "ner-multilingual-extract") (and (eq $id "tts-german") (eq $settings.recipe "kokoro")))
   "upstreamModel" ($settings.upstreamModel | default (ternary "tts-german" "" (eq $id "tts-german"))) "runtimeSecretRef" $runtimeSecretRef
   "limits" (dict "max_request_bytes" $maxBytes "max_file_bytes" (min 26214400 $maxBytes) "max_total_file_bytes" (min 26214400 $maxBytes))
   "operations" (prepend $operations $operation)) -}}
@@ -108,7 +109,10 @@
 {{- range $octet := $octets -}}
 {{- if or (gt (int $octet) 255) (ne (toString (int $octet)) $octet) }}{{ fail "invalid native runtime IPv4 address" }}{{ end -}}
 {{- end -}}
-{{- if and (eq $url.scheme "http") (or (not $binding.allowHttp) (ne $host $address) $binding.runtimeSecretRef $binding.caConfigMap) }}{{ fail "native HTTP requires allowHttp and the exact private address, without credentials or CA configuration" }}{{ end -}}
+{{- if eq $url.scheme "http" -}}
+{{- if or (not $binding.allowHttp) (ne $host $address) $binding.caConfigMap }}{{ fail "native HTTP requires allowHttp and the exact private address, without CA configuration" }}{{ end -}}
+{{- if and $binding.runtimeSecretRef (not $binding.privateHttpBearerAllowed) }}{{ fail "native runtime HTTP bearer is limited to Kokoro and multilingual GLiNER" }}{{ end -}}
+{{- end -}}
 {{- end -}}
 {{- $_ := set $binding "host" $host -}}{{- $_ := set $binding "port" $port -}}
 {{- $_ := set $binding "tls" (eq $url.scheme "https") -}}
