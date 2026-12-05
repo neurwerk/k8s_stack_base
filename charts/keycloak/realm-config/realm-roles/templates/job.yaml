@@ -43,6 +43,16 @@
 {{- range $agentgatewayRoles }}
 {{- if not (regexMatch "^(llm:invoke|(model|mcp|application):[A-Za-z0-9][A-Za-z0-9._/-]{0,127}:invoke|provider:[A-Za-z0-9][A-Za-z0-9._/-]{0,127}:global-use)$" .) }}{{- fail (printf "invalid AgentGateway client role %q" .) }}{{- end }}
 {{- end }}
+{{/* Use the same membership input as upsert-user. An empty mapping also revokes a previous opt-in. */}}
+{{- $adminGroup := "/access/neurwerk-initial-admin-gateway-permissions" }}
+{{- $groupInput := .Values.authKeycloak.initialAdminGroups | default "" | trim }}
+{{- $memberships := splitList "," $groupInput }}
+{{- if hasPrefix "[" $groupInput }}{{ $memberships = fromJsonArray $groupInput }}{{ end }}
+{{- $adminPermissions := list }}
+{{- range $memberships }}
+{{- if eq (trim (toString .)) $adminGroup }}{{ $adminPermissions = $agentgatewayRoles }}{{ end }}
+{{- end }}
+{{- $_ := set $accessGroups $adminGroup (dict "realmRoles" list "clientRoles" (dict "agentgateway" $adminPermissions)) }}
 {{- $resourcePrefixes := dict
       "/access/neurwerk-llm-all-users" (list "model:" "provider:")
       "/access/neurwerk-llm-default-users" (list "model:" "provider:")
