@@ -155,7 +155,7 @@
                   "properties": {
                     "upstreamURL": {"type": "string", "maxLength": 512},
                     "address": {"type": "string", "maxLength": 15},
-                    "allowHttp": {"type": "boolean", "description": "Opt in to HTTP at the exact fixed RFC1918 address. A runtime bearer over HTTP is supported only for tts-german with recipe kokoro and ner-multilingual-extract."},
+                    "allowHttp": {"type": "boolean", "description": "Opt in to HTTP at the exact fixed RFC1918 address. Runtime bearer support is limited to Kokoro, multilingual GLiNER, and gateway-principal diarization on port 8010."},
                     "caConfigMap": {"type": "string", "pattern": "^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$"},
                     "runtimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
                     "gatewayRuntimeSecretRef": {"$ref": "#/definitions/runtimeSecretRef"},
