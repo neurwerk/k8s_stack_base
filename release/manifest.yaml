@@ -154,6 +154,15 @@ spec:
       - name: openbao-stack-setup
         version: 0.8.16
         source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
+    - path: releases/agentgateway/native-secret-sync/diarization-gateway
+      status: included
+      reason: Optional delivery of the separate owner-aware diarization worker key before enabling its
+        HTTPS gateway route.
+      chartPrefixes: []
+      prerequisites:
+      - name: openbao-stack-setup
+        version: 0.8.18
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/bcfaa338d422d68cebb6d5f946ff3af25d4a09cb
     - path: releases/docling/image-inspection-secret-sync
       status: included
       reason: Optional private image-reader credential delivery; provision the runtime and API key before
