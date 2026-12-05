@@ -1,0 +1,17 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agentgateway-diarization-general-gateway-runtime
+  namespace: infra-agentgateway
+spec:
+  refreshInterval: 1h
+  secretStoreRef: {kind: SecretStore, name: infra-agentgateway-openbao-secret-store}
+  target:
+    name: agentgateway-diarization-general-gateway-runtime
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    - secretKey: api-key
+      remoteRef:
+        key: infra-agentgateway/diarization-general-gateway-runtime
+        property: apiKey
