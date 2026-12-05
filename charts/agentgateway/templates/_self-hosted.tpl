@@ -44,6 +44,7 @@
 {{- $operations := list -}}
 {{- $maxBytes := 1048576 -}}
 {{- $runtimeSecretRef := $settings.runtimeSecretRef -}}
+{{- $ownerAware := eq ($settings.sessionOwnership | default "") "gateway-principal" -}}
 {{- if and (ne $id "diarization-general") (or (hasKey $settings "principalId") (hasKey $settings "sessionOwnership") (hasKey $settings "gatewayRuntimeSecretRef")) }}{{ fail "session ownership settings are reserved for diarization-general" }}{{ end -}}
 {{- if and (ne $id "tts-german") (or (hasKey $settings "recipe") (hasKey $settings "upstreamModel")) }}{{ fail "recipe and upstreamModel are reserved for tts-german" }}{{ end -}}
 {{- if eq $id "tts-german" -}}
@@ -62,12 +63,11 @@
 {{- else if eq $id "diarization-general" -}}
 {{- $label = "Speaker diarization" -}}
 {{- $profile = "nemotron-diarization-stream-v1" -}}
-{{- $ownerAware := eq ($settings.sessionOwnership | default "") "gateway-principal" -}}
 {{- if or $settings.principalId (not $ownerAware) -}}
 {{- if not (regexMatch (include "infra-agentgateway.diarizationUUID" .) ($settings.principalId | default "")) }}{{ fail "diarization requires a valid managed service-account principal UUID when configured in owner-aware mode, or always in legacy mode" }}{{ end -}}
 {{- end -}}
 {{- if $ownerAware -}}
-{{- if or $runtimeSecretRef (not $settings.gatewayRuntimeSecretRef) (not (hasPrefix "https://" $settings.upstreamURL)) }}{{ fail "gateway-principal diarization requires HTTPS and gatewayRuntimeSecretRef instead of the legacy runtimeSecretRef" }}{{ end -}}
+{{- if or (hasKey $settings "runtimeSecretRef") (not $settings.gatewayRuntimeSecretRef) }}{{ fail "gateway-principal diarization requires gatewayRuntimeSecretRef instead of the legacy runtimeSecretRef" }}{{ end -}}
 {{- $runtimeSecretRef = $settings.gatewayRuntimeSecretRef -}}
 {{- else if or (not $runtimeSecretRef) (hasKey $settings "gatewayRuntimeSecretRef") -}}
 {{- fail "legacy diarization requires runtimeSecretRef and does not accept gatewayRuntimeSecretRef" -}}
@@ -88,7 +88,7 @@
   "profile" $profile "credentialHeader" "authorization" "fixedAddress" true
   "upstreamURL" $settings.upstreamURL "address" $settings.address "allowHttp" $settings.allowHttp
   "caConfigMap" $settings.caConfigMap "principalId" $settings.principalId "sessionOwnership" $settings.sessionOwnership
-  "privateHttpBearerAllowed" (or (eq $id "ner-multilingual-extract") (and (eq $id "tts-german") (eq $settings.recipe "kokoro")))
+  "privateHttpBearerAllowed" (or $ownerAware (eq $id "ner-multilingual-extract") (and (eq $id "tts-german") (eq $settings.recipe "kokoro")))
   "upstreamModel" ($settings.upstreamModel | default (ternary "tts-german" "" (eq $id "tts-german"))) "runtimeSecretRef" $runtimeSecretRef
   "limits" (dict "max_request_bytes" $maxBytes "max_file_bytes" (min 26214400 $maxBytes) "max_total_file_bytes" (min 26214400 $maxBytes))
   "operations" (prepend $operations $operation)) -}}
@@ -111,7 +111,8 @@
 {{- end -}}
 {{- if eq $url.scheme "http" -}}
 {{- if or (not $binding.allowHttp) (ne $host $address) $binding.caConfigMap }}{{ fail "native HTTP requires allowHttp and the exact private address, without CA configuration" }}{{ end -}}
-{{- if and $binding.runtimeSecretRef (not $binding.privateHttpBearerAllowed) }}{{ fail "native runtime HTTP bearer is limited to Kokoro and multilingual GLiNER" }}{{ end -}}
+{{- if and $binding.runtimeSecretRef (not $binding.privateHttpBearerAllowed) }}{{ fail "native runtime HTTP bearer is not supported for this profile" }}{{ end -}}
+{{- if and (eq $binding.id "diarization-general") (ne $port 8010) }}{{ fail "private HTTP diarization requires worker port 8010" }}{{ end -}}
 {{- end -}}
 {{- end -}}
 {{- $_ := set $binding "host" $host -}}{{- $_ := set $binding "port" $port -}}

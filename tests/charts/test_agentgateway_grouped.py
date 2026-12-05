@@ -570,18 +570,33 @@ class GroupedGatewayTests(unittest.TestCase):
         }}
         jwt = {"sub": user_id, "sid": user_id, "azp": "agentgateway", "typ": "Bearer",
                "resource_access": {"agentgateway": {"roles": ["llm:invoke", grant]}}}
-        for owner_aware, managed in [(False, True), (True, True), (True, False)]:
+        for owner_aware, managed, private_ws in [
+            (False, True, False), (True, True, False), (True, False, False), (True, False, True),
+        ]:
             if owner_aware:
                 diarization.pop("runtimeSecretRef", None)
                 diarization.update(sessionOwnership="gateway-principal",
                                    gatewayRuntimeSecretRef={"name": "diarization-gateway", "key": "api-key"})
             if not managed:
-                diarization.pop("principalId")
+                diarization.pop("principalId", None)
+            if private_ws:
+                diarization.update(upstreamURL="http://10.0.0.7:8010", address="10.0.0.7", allowHttp=True)
+                for override in [
+                    {"allowHttp": False}, {"address": "10.0.0.8"}, {"caConfigMap": "runtime-ca"},
+                    {"upstreamURL": "http://10.0.0.7:8000"},
+                    {"upstreamURL": "http://172.32.0.7:8010", "address": "172.32.0.7"},
+                    {"runtimeSecretRef": {"name": "direct", "key": "api-key"}},
+                ]:
+                    invalid = copy.deepcopy(values)
+                    invalid["aiGateway"]["selfHosted"]["runtimes"]["diarization-general"].update(override)
+                    self.assertNotEqual(render("agentgateway", invalid, check=False).returncode, 0, override)
             rendered = render("agentgateway", values)
             route = resource(rendered, "HTTPRoute", "ai-native-diarization-general")["spec"]["rules"][0]
             upstream = "/v1/diarization/gateway/stream" if owner_aware else "/v1/diarization/stream"
             self.assertEqual(route["filters"][0]["urlRewrite"]["path"]["replaceFullPath"], upstream)
             backend = resource(rendered, "AgentgatewayBackend", "ai-native-diarization-general")["spec"]["policies"]
+            self.assertEqual("tls" in backend, not private_ws)
+            self.assertEqual("location" in backend["transformation"]["response"]["remove"], private_ws)
             headers = backend["transformation"]["request"]
             if owner_aware:
                 self.assertEqual(backend["auth"]["secretRef"], diarization["gatewayRuntimeSecretRef"])
