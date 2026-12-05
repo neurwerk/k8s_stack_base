@@ -15,6 +15,7 @@ CHART = "keycloak/realm-config/realm-roles"
 LLM = "/access/neurwerk-llm-all-users"
 MCP = "/access/neurwerk-mcp-all-users"
 APPLICATION = "/access/neurwerk-ai-application-users"
+INITIAL_ADMIN_GATEWAY = "/access/neurwerk-initial-admin-gateway-permissions"
 
 
 class KeycloakStandardAccessTests(unittest.TestCase):
@@ -30,7 +31,7 @@ class KeycloakStandardAccessTests(unittest.TestCase):
             for role in role_names.split(",")
         }
         expected.update({name: {"realmRoles": []} for name in (
-            LLM, MCP, APPLICATION, "/access/neurwerk-mcp-glitchtip-users",
+            LLM, MCP, APPLICATION, INITIAL_ADMIN_GATEWAY, "/access/neurwerk-mcp-glitchtip-users",
             "/access/neurwerk-llm-default-users", "/access/neurwerk-mcp-default-users")})
         for group in expected.values():
             group["clientRoles"] = {"agentgateway": []}
@@ -133,6 +134,15 @@ class KeycloakStandardAccessTests(unittest.TestCase):
         groups = json.loads(env_value(render(CHART, values), "KC_ACCESS_GROUPS"))
         oidc_roles = json.loads(env_value(render("keycloak/oidc/agentgateway", values), "KC_CLIENT_ROLES"))
         self.assertTrue({application, provider} <= set(oidc_roles))
+        opted_in = {**values, "authKeycloak": {**values["authKeycloak"],
+            "initialAdminGroups": json.dumps(["/access/neurwerk-platform-admins", INITIAL_ADMIN_GATEWAY]),
+        }}
+        admin = render("keycloak/realm-config/initial-admin", opted_in)
+        self.assertIn(INITIAL_ADMIN_GATEWAY, json.loads(env_value(admin, "KC_INITIAL_USER_GROUPS")))
+        opted_groups = json.loads(env_value(render(CHART, opted_in), "KC_ACCESS_GROUPS"))
+        self.assertEqual(opted_groups, {**groups, INITIAL_ADMIN_GATEWAY: {
+            "realmRoles": [], "clientRoles": {"agentgateway": oidc_roles},
+        }})
         self.assertEqual(groups.pop(LLM), {
             "realmRoles": [], "clientRoles": {"agentgateway": ["llm:invoke", model, provider]},
         })
@@ -142,7 +152,7 @@ class KeycloakStandardAccessTests(unittest.TestCase):
         self.assertEqual(groups.pop(APPLICATION), {
             "realmRoles": [], "clientRoles": {"agentgateway": ["llm:invoke", application, provider]},
         })
-        self.assertEqual(len(groups), 12)
+        self.assertEqual(len(groups), 13)
         self.assertTrue(all(
             group["clientRoles"] == {"agentgateway": []} for group in groups.values()
         ))
