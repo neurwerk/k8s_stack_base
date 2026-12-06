@@ -39,7 +39,7 @@ monitorAgentgatewayExtproc:
     # Covers dependency failures and response failures after headers were sent.
     enabled: true
 
-  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.2@sha256:8d74a60d93649cad88fccf18e2c1a6e330ec1a2f4c492dd80a08fb9b03939481
+  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.3@sha256:61b15fc507a28f792d77f9adb5562838672b49cc89bb8d182116a60691f8b5ad
 
   # Docling requires exactly two fixed replicas (no HPA while enabled).
   replicas: 2

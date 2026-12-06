@@ -21,14 +21,14 @@ frontendStudio:
   usage:
     # Enable with the coordinated Studio release and provisioned reporting roles.
     enabled: false
-    collectorImage: "ghcr.io/neurwerk/k8s-stack-studio-collector:0.29.1@sha256:ce906ff9f15ed5431d7dd4a67453b7e2cacd28eb8f03101580d455a324c106ac"
+    collectorImage: "ghcr.io/neurwerk/k8s-stack-studio-collector:0.29.2@sha256:4243d5916b3064699b64b456b7e4393d7ae834132eced8dbe28a37f36722e70d"
     # Client products/studio/mcp-pricing.yaml supplies this dated catalogue.
     mcpPricing:
       accounts: []
     resources:
       requests: {cpu: 100m, memory: 128Mi}
       limits: {cpu: "1", memory: 512Mi}
-  apiImage: "ghcr.io/neurwerk/k8s-stack-studio-api:0.29.1@sha256:5aa4b5656b8e1012db3c8b5dd01e2bbb2be5c383422eb268100f73b9a4160e4d"
+  apiImage: "ghcr.io/neurwerk/k8s-stack-studio-api:0.29.2@sha256:f4b4f38ccd59ea790051555a160675b6e9e13fcde772e2ab62c38e0cb9ac8a0b"
   api:
     replicas: 1
     # Client-approved Downloads entries, keyed by unique ID so product values merge.
