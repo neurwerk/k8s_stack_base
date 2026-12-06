@@ -125,10 +125,10 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if not (or $binding.api $binding.inspect) }}{{ fail "a binding needs an API or inspection entry" }}{{ end -}}
 {{- if and $binding.api (not $.Values.externalGateway.enabled) }}{{ fail "API bindings require externalGateway.enabled for their advertised HTTPS URLs" }}{{ end -}}
 {{- if not (has $binding.provider (list "OpenAI" "Openrouter" "Deepseek" "Anthropic" "Gemini" "Custom")) }}{{ fail "binding provider has no admitted native path mapping" }}{{ end -}}
-{{- if and (eq $binding.provider "Custom") (not $binding.local) }}{{ fail "Custom bindings are reserved for explicit credential-free local models" }}{{ end -}}
+{{- if and (eq $binding.provider "Custom") (not $binding.local) }}{{ fail "Custom bindings are reserved for explicit credential-free self-hosted models" }}{{ end -}}
 {{- if and $binding.local (ne $binding.group "self-hosted-api-providers") }}{{ fail "credential-free providers require the self-hosted group" }}{{ end -}}
 {{- if and (eq $binding.provider "Gemini") $binding.api }}{{ fail "Gemini API mounts require separate /bindings/<id>/v1beta acceptance; use api:false with inspected native Google paths" }}{{ end -}}
-{{- if or (and $binding.local (ne (toJson $sources) `["none"]`)) (and (not $binding.local) (has "none" $sources)) }}{{ fail "credential-free bindings require an explicit local target with only credentialSources: [none]" }}{{ end -}}
+{{- if or (and $binding.local (ne (toJson $sources) `["none"]`)) (and (not $binding.local) (has "none" $sources)) }}{{ fail "credential-free bindings require an explicit self-hosted target with only credentialSources: [none]" }}{{ end -}}
 {{- if and (not $binding.local) (empty $binding.providerId) }}{{ fail "credential-bearing bindings require providerId" }}{{ end -}}
 {{- if and $binding.providerId (not (regexMatch `^[a-z0-9][a-z0-9-]{0,47}$` $binding.providerId)) }}{{ fail "binding providerId must be a lowercase provider identifier" }}{{ end -}}
 {{- if has "global" $sources -}}
@@ -171,7 +171,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $row := get $catalog $id -}}
 {{- if not $binding.local -}}
 {{- if or (ne $row.provider $binding.provider) (ne (trimSuffix "/" $row.baseURL) (trimSuffix "/" $binding.upstreamURL)) (ne ($row.authSecret | default "") ($binding.authSecret | default "")) }}{{ fail "catalog model provider, upstream and global credential must match its binding" }}{{ end -}}
-{{- else if ne (toJson $row.local) "true" }}{{ fail "local bindings require explicitly local catalog models" }}{{ end -}}
+{{- else if ne (toJson $row.local) "true" }}{{ fail "self-hosted bindings require catalog models with local:true" }}{{ end -}}
 {{- $model := dict "name" $id "upstreamModel" $row.model "displayName" ($row.label | default $id) "piiEnabled" ($row.piiEnabled | default true) "contentTracingEnabled" ($row.contentTracingEnabled | default false) "attachments" ($row.attachments | default ($binding.attachments | default dict)) -}}
 {{- if hasKey $row "credentialSources" }}{{ $_ := set $model "credentialSources" $row.credentialSources }}{{ end -}}
 {{- if hasKey $row "piiEnabled" }}{{ $_ := set $model "piiEnabled" $row.piiEnabled }}{{ end -}}
@@ -318,7 +318,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- range $binding := $effective -}}
 {{- $targets := dict -}}
 {{- if $binding.localReroute -}}
-{{- if or $binding.local (not (has "global" ($binding.configuredCredentialSources | default $binding.credentialSources))) (not (hasKey $localTargets $binding.localReroute)) }}{{ fail "localReroute requires a global binding and an explicitly selected local target" }}{{ end -}}
+{{- if or $binding.local (not (has "global" ($binding.configuredCredentialSources | default $binding.credentialSources))) (not (hasKey $localTargets $binding.localReroute)) }}{{ fail "localReroute requires a global binding and an explicitly selected self-hosted target" }}{{ end -}}
 {{- $target := deepCopy (get $localTargets $binding.localReroute) -}}
 {{- $_ := set $binding "localRerouteBackend" (deepCopy $target) -}}
 {{- $_ := unset $target "upstreamURL" -}}{{- $_ := unset $target "provider" -}}

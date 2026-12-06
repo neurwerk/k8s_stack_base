@@ -193,7 +193,7 @@ the concrete routing branch, never names, groups, URLs or policy route classes. 
 {{- $local := and (eq (toJson $model.local) "true") (not $model.piiReroute) (eq (toJson $backend.enabled) "true") (kindIs "string" $backend.host) (not (empty $backend.host)) (kindIs "string" $model.model) (not (empty $model.model)) -}}
 {{- $images := and $local (eq (toJson $model.supportsImages) "true") -}}
 {{- if and (eq $pdfMode "render-images") (not (and (eq $documentMode "extract-text") (eq $imageMode "forward-normalized") (eq $forward "pii-unchecked") $images (not $pii))) -}}
-{{- fail (printf "model %q PDF %s requires default extract-text and unchecked normalized images on a concrete local vision model with PII disabled" $name $pdfMode) -}}
+{{- fail (printf "model %q PDF %s requires default extract-text and unchecked normalized images on a concrete self-hosted vision model with PII disabled" $name $pdfMode) -}}
 {{- end -}}
 {{- if ne $pdfMode "" -}}
 {{- if not (hasKey $maps "pdf_modes") }}{{ $_ := set $maps "pdf_modes" (dict) }}{{ end -}}
@@ -237,7 +237,7 @@ the concrete routing branch, never names, groups, URLs or policy route classes. 
 {{- fail (printf "model %q pii-unchecked requires faceProtectionEnabled:false and a concrete local:true target without piiReroute" $name) -}}
 {{- end -}}
 {{- if and (eq $version "3") (eq $forward "pii-unchecked") (not $images) -}}
-{{- fail (printf "model %q v3 pii-unchecked requires supportsImages:true on its concrete local target" $name) -}}
+{{- fail (printf "model %q v3 pii-unchecked requires supportsImages:true on its concrete self-hosted target" $name) -}}
 {{- end -}}
 {{- if and $typedVersion (eq $imageMode "forward-normalized") (ne (toJson $model.supportsImages) "true") -}}
 {{- fail (printf "model %q forward-normalized requires supportsImages:true" $name) -}}
