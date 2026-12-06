@@ -1,11 +1,12 @@
 apiVersion: platform.neurwerk.com/v1alpha1
 kind: PlatformRelease
 metadata:
-  name: v0.3.45
+  name: v0.3.46
 spec:
-  version: 0.3.45
-  releaseDate: '2026-12-02'
-  summary: Studio 0.28.3, PII Engine 0.17.1, Agentgateway 1.8.0 and approved MCP scopes
+  version: 0.3.46
+  releaseDate: '2026-12-06'
+  summary: Studio 0.29.2, extProc 0.25.3 and PII Engine 0.17.2; shared self-hosted wording, scoped native
+    gateway routes, worker credentials, owner-aware diarization and opt-in initial-admin permissions
   trust:
     signerIdentity: platform-release
     algorithm: ssh-ed25519
@@ -144,7 +145,7 @@ spec:
       prerequisites:
       - name: openbao-stack-setup
         version: 0.8.17
-        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/4f9ba1dfbcfa6fdcc0f3f607ad3fc4a1979fe824
+        source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/e26c85d5852af70379200a6458bbd4f27adbbbb2
     - path: releases/agentgateway/native-secret-sync/docling
       status: included
       reason: Optional Docling backend and managed caller credential delivery. Preserve the native runtime
@@ -156,8 +157,9 @@ spec:
         source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
     - path: releases/agentgateway/native-secret-sync/diarization-gateway
       status: included
-      reason: Optional delivery of the separate owner-aware diarization worker key before enabling its
-        HTTPS gateway route.
+      reason: Deliver the gateway-only key before enabling owner-aware diarization. The public route uses
+        WSS; the worker uses TLS unless private WebSocket is explicitly enabled for its exact fixed RFC1918
+        address on port 8010.
       chartPrefixes: []
       prerequisites:
       - name: openbao-stack-setup
@@ -1158,16 +1160,36 @@ spec:
       node: 24.20.0
       lua: 5.4.9
   provenance:
-    previousTag: v0.3.44
-    includedThrough: 39a1f2d8b08b7cf25175ab628b291aa4662f7a3d
+    previousTag: v0.3.45
+    includedThrough: c77b28003b6bbbc8c29f3d832f8925d2e60b0294
     commits:
-    - 048b8f88e4c1be661be40c6e5a3e0bc7297dabab
-    - 7e88b05ece3cc8c5337f43f28294820350d3fc90
-    - bf9a9fccb41c6b758425d1f295cb23852d6ca48e
-    - 5fd43bb765bca8f656c14ea8d48db549e9cef452
-    - bf02cbbbdecda32abf1691142c41ed3cf77b0dad
-    - 89705e09d76635d900a1e2b758739ea14b43dafd
-    - 050048473b10314d978437ce3c1bb518103450aa
-    - 0a8f4c5f0668516c59421c7ec8be82c4dc347312
-    - 39a1f2d8b08b7cf25175ab628b291aa4662f7a3d
-    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.44...39a1f2d8b08b7cf25175ab628b291aa4662f7a3d
+    - 67d907aeb8a6b046c93d7bc9227b512b9ac7265d
+    - aca636c533eee8544431a98e07d804002c10ea47
+    - c56a4c735977dfda9da11678e751e346265837cb
+    - 7411c6f03276ea792e5348e6fa335619c75fb821
+    - 7b4cf08ff96f565b6a320e8c03a8996a4a83fafd
+    - 28d7e871297ddc695210bd34f5314587b6b0575b
+    - 57acbd3f1594d99f5741bf7ba6299621bba93acb
+    - 404384f815e97a309ff076971a1c572082a92fae
+    - 865b879e5964e7c71f8bf4b1811ee1faa2118b17
+    - 5d4a93bc11f6a535f5ad1c59fa532f7820c87e36
+    - 54769db3b02cc1a64e722ae40b79fd0e6dbf850e
+    - f028cf65c140f2fc66fc15386b438100fd56bef2
+    - 3a94a3646ca22425b30f25f9958895af71b0f6e6
+    - c23e08fea074dd30ff026b8153554d0e111d7ef5
+    - 7b46421b9a1782f9b9969bfc413325f0522d7b6f
+    - bf4976d9da1a91a44f5cfbf7b16d0eca8e88fe5d
+    - 33a492a40d17d149ef355733c2b0b09ccb15a052
+    - 18ac42c7883483fc327a795bff15de8019206659
+    - 479d054c6a349d9c8bd0a6cef69632b9aee9111e
+    - 17d04b3b2f99433a2047dbc4de3b926ad08b390f
+    - 00cc1480fc9bfcad3249bd348b15b0c965097796
+    - 2d44c68524d06c6f6e99bf0e18e3b5d7fbfb3fde
+    - 456a46fbe142f39e2af221ac8f8086262e4c0090
+    - 9000a61bb1f2ee0f5dcff7d6ec5a9cc2f75679da
+    - a3aa3ad313cfaebaa8bec91f3b00f3125147bda2
+    - 549caa4c4ab0346c4bad47a637d9485a959782f4
+    - c6d5fedf6721e33cda92ca49bf179fb391628237
+    - 2879f5eb6ee8900c58e78a0a7d8cf8d6fb21a02f
+    - c77b28003b6bbbc8c29f3d832f8925d2e60b0294
+    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.45...c77b28003b6bbbc8c29f3d832f8925d2e60b0294
