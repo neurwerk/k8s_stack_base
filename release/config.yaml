@@ -1,7 +1,10 @@
 version: 0.3.46
 releaseDate: '2026-12-06'
-summary: Studio 0.29.2, extProc 0.25.3 and PII Engine 0.17.2; shared self-hosted wording, scoped native
-  gateway routes, worker credentials, owner-aware diarization and opt-in initial-admin permissions
+summary: >-
+  Studio 0.29.2, extProc 0.25.3 and PII Engine 0.17.2 use consistent self-hosted wording.
+  The optional self-hosted gateway adds scoped native routes and owner-aware diarization.
+  Stage the selected worker credentials before activation and move callers of the selected
+  Chat binding to /self-hosted/api/v1 when enabling it. Initial-admin gateway permissions are opt-in.
 helmOutputs:
   releases/keycloak/server.yaml:
   - kind: Secret
