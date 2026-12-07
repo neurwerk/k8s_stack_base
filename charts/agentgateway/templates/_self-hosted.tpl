@@ -118,7 +118,9 @@
 {{- if gt $port 65535 }}{{ fail "native runtime port must be at most 65535" }}{{ end -}}
 {{- if and (eq $binding.id "docling") $binding.fixedAddress $.Values.externalGateway.enabled (eq $url.scheme "https") -}}
 {{- $gateway := $.Values.infraAgentgatewayWrapper -}}
-{{- if and (eq $port (int $gateway.ports.gateway.tls)) (eq (trimSuffix "." $host) (trimSuffix "." (lower $gateway.hostname))) -}}
+{{- $exposedPort := int $.Values.traefik.ports.websecure.exposedPort -}}
+{{- $callerPort := or (eq $port (int $gateway.ports.gateway.tls)) (eq $port $exposedPort) -}}
+{{- if and $callerPort (eq (trimSuffix "." $host) (trimSuffix "." (lower $gateway.hostname))) -}}
 {{- fail "native external Docling cannot use the AgentGateway caller HTTPS listener as its upstream origin" -}}
 {{- end -}}
 {{- end -}}

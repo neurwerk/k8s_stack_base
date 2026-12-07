@@ -516,14 +516,16 @@ class DoclingTests(unittest.TestCase):
         route = resource(result, "HTTPRoute", "ai-native-docling")["spec"]
         self.assertTrue(all("hostname" not in rule["filters"][0]["urlRewrite"] for rule in route["rules"]))
 
-        for origin, listener_port in (
-            ("https://gateway.example.test", 443),
-            ("https://gateway.example.test.:443/", 443),
-            ("https://gateway.example.test:8443", 8443),
+        for origin, listener_port, exposed_port in (
+            ("https://gateway.example.test", 8443, 443),
+            ("https://gateway.example.test.:443/", 8443, 443),
+            ("https://gateway.example.test:8443", 8443, 443),
+            ("https://gateway.example.test:9443", 8443, 9443),
         ):
-            with self.subTest(origin=origin, listener_port=listener_port):
+            with self.subTest(origin=origin, listener_port=listener_port, exposed_port=exposed_port):
                 external["url"] = origin
                 values["infraAgentgatewayWrapper"]["ports"] = {"gateway": {"tls": listener_port}}
+                values["traefik"] = {"ports": {"websecure": {"port": listener_port, "exposedPort": exposed_port}}}
                 rejected = render("agentgateway", values, check=False)
                 self.assertNotEqual(rejected.returncode, 0)
                 self.assertIn("AgentGateway caller HTTPS listener", rejected.stderr)
