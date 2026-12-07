@@ -2,7 +2,8 @@ version: 0.3.47
 releaseDate: '2026-12-07'
 summary: Pin Studio 0.29.3 for the API, web and collector, and enable verified HTTPS forwarding for optional
   native external Docling. Preserve the existing Serve key and use stack-setup 0.8.19 to prepare the managed
-  caller grant and verifier before enabling gateway mode.
+  caller grant and verifier before enabling gateway mode. Accept compact Keycloak session IDs for authorized
+  diarization streams.
 helmOutputs:
   releases/keycloak/server.yaml:
   - kind: Secret
@@ -335,7 +336,7 @@ exceptions:
     before dropping back to UID 1000.
 provenance:
   previousTag: v0.3.46
-  includedThrough: ea218e720397300389c95007ed53a94aec037287
+  includedThrough: d660b286cf2796ac33016de74a7336841c610a8e
   commits:
   - 72fb73f51ce55dbf723c41553e3bb991df6c36c1
   - c79d328db040fe889dfe8413906855374638bfcd
@@ -351,4 +352,6 @@ provenance:
   - 203d4e43e23c8a197f4f1b4617996a942ce0ff3a
   - 86b55b0b94a917bc641f89743736607658d50564
   - ea218e720397300389c95007ed53a94aec037287
-  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.46...ea218e720397300389c95007ed53a94aec037287
+  - 890e336121b77eb293232188e39065a0cabda22f
+  - d660b286cf2796ac33016de74a7336841c610a8e
+  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.46...d660b286cf2796ac33016de74a7336841c610a8e
