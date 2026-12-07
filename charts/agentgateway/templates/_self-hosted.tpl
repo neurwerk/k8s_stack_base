@@ -17,13 +17,27 @@
 {{- if not .Values.docling.enabled }}{{ fail "native document routing requires enabled Docling" }}{{ end -}}
 {{- $internal := eq .Values.docling.mode "internal" -}}
 {{- $external := .Values.docling.external | default dict -}}
-{{- if and (not $internal) (not (hasPrefix "https://" $external.url)) }}{{ fail "native external Docling requires a verified HTTPS origin" }}{{ end -}}
+{{- $document := $selfHosted.document -}}
+{{- $customOrigin := and (not $internal) (not (empty $document.upstreamURL)) -}}
+{{- $upstreamURL := "https://docling.docling.svc.cluster.local" -}}
+{{- $caConfigMap := "infra-openbao-ca-bundle" -}}
+{{- if not $internal -}}
+  {{- $upstreamURL = $external.url | default "" -}}
+  {{- $caConfigMap = $external.caConfigMap | default "" -}}
+  {{- if $customOrigin -}}
+    {{- $upstreamURL = $document.upstreamURL -}}
+    {{- $caConfigMap = $document.caConfigMap -}}
+  {{- else if $document.caConfigMap -}}
+    {{- fail "aiGateway.selfHosted.document.caConfigMap requires upstreamURL" -}}
+  {{- end -}}
+  {{- if not (hasPrefix "https://" $upstreamURL) }}{{ fail "native external Docling requires a verified HTTPS origin" }}{{ end -}}
+{{- end -}}
 {{- $attachments := .Values.documentAttachments -}}
 {{- $bindings = append $bindings (dict
   "id" "docling" "label" "Docling Standard" "destination" "self-hosted/docling-standard"
   "profile" "docling-serve-v1" "credentialHeader" "x-api-key"
-  "upstreamURL" (ternary "https://docling.docling.svc.cluster.local" ($external.url | default "") $internal)
-  "address" $selfHosted.document.address "caConfigMap" (ternary "infra-openbao-ca-bundle" ($external.caConfigMap | default "") $internal)
+  "upstreamURL" $upstreamURL "rewriteHost" $customOrigin
+  "address" $document.address "caConfigMap" $caConfigMap
   "fixedAddress" (not $internal) "catalogPath" "/document"
   "runtimeSecretRef" $selfHosted.document.runtimeSecretRef
   "limits" (dict "max_request_bytes" 58720256 "max_file_bytes" (min 20971520 $attachments.fileBytes)
@@ -98,6 +112,10 @@
 {{- if not (regexMatch `^https?://[a-z0-9][a-z0-9.-]*(:[1-9][0-9]{0,4})?/?$` $binding.upstreamURL) }}{{ fail "native runtime upstreamURL must be a fixed HTTP(S) origin" }}{{ end -}}
 {{- $host := first (splitList ":" $url.host) -}}
 {{- if or (eq $host "localhost") (hasSuffix ".localhost" $host) (and (eq $url.scheme "http") (not (regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$` $host))) }}{{ fail "native runtimes require HTTPS or an explicit private HTTP IPv4 address" }}{{ end -}}
+{{- if and $binding.rewriteHost (gt (len $host) 253) }}{{ fail "native Docling upstream hostname cannot exceed 253 characters" }}{{ end -}}
+{{- if and (eq $binding.id "docling") $binding.fixedAddress (eq $host $.Values.infraAgentgatewayWrapper.hostname) -}}
+{{- fail "native external Docling cannot use the AgentGateway caller hostname as its upstream origin" -}}
+{{- end -}}
 {{- $port := ternary 443 80 (eq $url.scheme "https") -}}
 {{- if contains ":" $url.host }}{{ $port = int (last (splitList ":" $url.host)) }}{{ end -}}
 {{- if gt $port 65535 }}{{ fail "native runtime port must be at most 65535" }}{{ end -}}

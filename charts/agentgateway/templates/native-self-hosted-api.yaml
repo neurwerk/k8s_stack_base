@@ -34,6 +34,9 @@ spec:
       filters:
         - type: URLRewrite
           urlRewrite:
+            {{- if $binding.rewriteHost }}
+            hostname: {{ $binding.host | quote }}
+            {{- end }}
             path:
               type: {{ ternary "ReplacePrefixMatch" "ReplaceFullPath" $task }}
               {{ ternary "replacePrefixMatch" "replaceFullPath" $task }}: {{ $operation.upstreamPath | quote }}
