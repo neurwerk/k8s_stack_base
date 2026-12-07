@@ -3,6 +3,7 @@
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
 {{- $entries := $binding.apiEntries }}
 {{- if $binding.inspect }}{{ $entries = append $entries (dict "name" "proxy" "mode" "forward_proxy" "listener" (printf "inspect-%s" $binding.id) "prefix" "/") }}{{ end }}
+{{- if $binding.copilot }}{{ $entries = list (dict "name" "copilot" "mode" "forward_proxy" "listener" (replace "." "-" $binding.host)) }}{{ end }}
 {{- $innerExpression := include "infra-agentgateway.destinationPolicyExpression" $binding }}
 {{- if gt (len $innerExpression) 16384 }}{{ fail "v6 destination_policy exceeds native metadata limit" }}{{ end }}
 {{- range $entry := $entries }}
@@ -16,17 +17,32 @@ metadata:
     {{- include "infra-agentgateway.aiLabels" $ | nindent 4 }}
 spec:
   parentRefs:
-    - {name: infra-agentgateway-gateway, sectionName: {{ $entry.listener }}}
-  {{- if eq $entry.name "proxy" }}
+    - {name: {{ ternary "copilot-forward-proxy" "infra-agentgateway-gateway" (eq $entry.name "copilot") }}, sectionName: {{ $entry.listener }}}
+  {{- if eq $entry.mode "forward_proxy" }}
   hostnames: [{{ $binding.host | quote }}]
   {{- end }}
   rules:
+    {{- if $binding.copilot }}
+    {{- $paths := list }}
+    {{- range $binding.operations }}{{ $paths = concat $paths .paths }}{{ end }}
+    {{- range $index, $chunk := chunk 64 $paths }}
+    - name: models-{{ $index }}
+      matches:
+        {{- range $chunk }}
+        - method: POST
+          path: {type: Exact, value: {{ . | quote }}}
+        {{- end }}
+      backendRefs:
+        - {group: agentgateway.dev, kind: AgentgatewayBackend, name: ai-{{ $binding.id }}-copilot}
+    {{- end }}
+    {{- else }}
     - name: models
       matches:
         - method: POST
           path: {type: PathPrefix, value: {{ $entry.prefix | quote }}}
       backendRefs:
         - {group: agentgateway.dev, kind: AgentgatewayModel, name: "*"}
+    {{- end }}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
@@ -37,7 +53,7 @@ metadata:
     {{- include "infra-agentgateway.aiLabels" $ | nindent 4 }}
 spec:
   targetRefs:
-    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ai-{{ $binding.id }}-{{ $entry.name }}, sectionName: models}
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ai-{{ $binding.id }}-{{ $entry.name }}{{ if not $binding.copilot }}, sectionName: models{{ end }}}
   traffic:
     phase: PostRouting
     authorization:
@@ -46,6 +62,10 @@ spec:
         matchExpressions:
           - >-
             {{- include "infra-agentgateway.routeAuthorization" (dict "root" $ "binding" $binding "entry" $entry) | nindent 12 }}
+            {{- if $binding.copilot }}
+            && request.pathAndQuery == request.path && !has(jwt.sub) &&
+            size(metadata.neurwerk_identity.stripped_credential_headers) == 0
+            {{- end }}
     # Disable retries explicitly, including inherited Gateway retry settings.
     # Accounting currently observes one upstream attempt.
     retry:
@@ -98,6 +118,40 @@ spec:
                   value: '"/v1/responses"'
               {{- end }}
         {{- end }}
+{{- end }}
+{{- if $binding.copilot }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: ai-{{ $binding.id }}-copilot, namespace: infra-agentgateway}
+spec:
+  static: {host: {{ $binding.host | quote }}, port: 443}
+  policies:
+    tls:
+      sni: {{ $binding.host | quote }}
+      verifySubjectAltNames: [{{ $binding.host | quote }}]
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - >-
+            metadata.neurwerk_admission.binding_id == {{ $binding.id | toJson }} &&
+            metadata.neurwerk_admission.provider_id == "github-copilot" &&
+            metadata.neurwerk_admission.upstream_authority == {{ $binding.host | toJson }} &&
+            metadata.neurwerk_admission.provider_credential_source == "override" &&
+            metadata.neurwerk_admission.entry_mode == "forward_proxy" &&
+            metadata.neurwerk_admission.policy_revision == {{ $revision | toJson }} &&
+            metadata.neurwerk_admission.all(k, extproc["neurwerk.request_context"][k] == metadata.neurwerk_admission[k]) &&
+            extproc["neurwerk.request_context"].with(c,
+              c.dispatch_binding_id == {{ $binding.id | toJson }} &&
+              c.dispatch_destination_id == c.destination_id && c.pii_policy.enabled &&
+              c.request_text_inspection == "scanned" && c.target_credential_mode == "override" &&
+              !c.content_tracing_enabled && c.requested_model == c.resolved_model &&
+              "llm:invoke" in c.permissions && ("model:" + c.destination_id + ":invoke") in c.permissions &&
+              ({{- $matches := list }}
+               {{- range $model := $binding.models }}{{ $matches = append $matches (printf "(c.destination_id == %q && c.resolved_model == %q)" $model.name $model.upstreamModel) }}{{ end }}
+               {{ join " || " $matches }}))
+{{- continue }}
 {{- end }}
 {{- range $model := $binding.models }}
 {{- $name := printf "ai-%s-%s" $binding.id (sha256sum $model.name | trunc 12) }}

@@ -1,0 +1,116 @@
+{{- $cfg := .Values.aiGateway.copilotProxy }}
+{{- if $cfg.enabled }}
+{{- $name := "copilot-forward-proxy" }}
+{{- $signer := required "copilotProxy requires aiGateway.proxy.signerSecretName" .Values.aiGateway.proxy.signerSecretName }}
+{{- if or (empty $cfg.hostname) (empty $cfg.inferenceHosts) (empty $cfg.allowedSourceCIDRs) }}{{ fail "copilotProxy requires hostname, inferenceHosts and allowedSourceCIDRs" }}{{ end }}
+{{- if has "localhost" (splitList "." $cfg.hostname) }}{{ fail "copilotProxy.hostname must not contain a localhost label" }}{{ end }}
+{{- if not (regexMatch `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$` $signer) }}{{ fail "copilotProxy requires a valid inspection signer Secret name" }}{{ end }}
+{{- $octet := `(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])` }}
+{{- $private := printf `(10\.%s|172\.(1[6-9]|2[0-9]|3[01])|192\.168|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.%s\.%s` $octet $octet $octet }}
+{{- if not (regexMatch (printf "^%s$" $private) $cfg.hostIP) }}{{ fail "copilotProxy.hostIP must be an explicit private or tailnet IPv4 address" }}{{ end }}
+{{- range $cfg.allowedSourceCIDRs }}
+{{- if not (regexMatch (printf "^%s/32$" $private) .) }}{{ fail "copilotProxy.allowedSourceCIDRs requires explicit private or tailnet /32 sources" }}{{ end }}
+{{- end }}
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  logging: {level: "info,agent_llm=error"}
+  service:
+    spec:
+      type: ClusterIP
+  deployment:
+    spec:
+      replicas: 1
+      strategy: {type: Recreate}
+      template:
+        spec:
+          containers:
+            - name: agentgateway
+              ports:
+                - {name: listener-3128, protocol: TCP, containerPort: 3128, hostPort: 3128, hostIP: {{ $cfg.hostIP | quote }}}
+  rawConfig:
+    config:
+      adminAddr: "127.0.0.1:15000"
+      enableIpv6: false
+      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-api-key, x-goog-api-key, api-key, cookie, set-cookie]
+    # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
+    # Gate the TCP peer first. The only reachable backend is our loopback socket.
+    frontendPolicies:
+      networkAuthorization:
+        rules:
+          - >-
+            (destination.port == 3128 && {{ $cfg.allowedSourceCIDRs | toJson }}.exists(c, cidr(c).containsIP(source.rawAddress))) ||
+            (destination.port == 443 && cidr("127.0.0.1/32").containsIP(source.rawAddress))
+    gateways:
+      tunnel: {port: 3129, bindAddress: "127.0.0.1", protocol: HTTP}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: {{ $name }}
+  namespace: infra-agentgateway
+  annotations: {agentgateway.dev/internal-ports: "443,3129"}
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef: {group: agentgateway.dev, kind: AgentgatewayParameters, name: {{ $name }}}
+  listeners:
+    - name: ingress
+      port: 3128
+      protocol: TCP
+      allowedRoutes: {namespaces: {from: Same}, kinds: [{group: gateway.networking.k8s.io, kind: TCPRoute}]}
+    # The port-scoped frontend policy also governs the local loopback socket.
+    # This internal listener has no routes and opens no network socket.
+    - name: tunnel
+      protocol: HTTP
+      port: 3129
+      allowedRoutes: {namespaces: {from: Same}}
+    {{- range prepend $cfg.inferenceHosts "api.github.com" }}
+    - name: {{ replace "." "-" . }}
+      port: 443
+      protocol: HTTPS
+      hostname: {{ . | quote }}
+      tls:
+        mode: Terminate
+        options: {agentgateway.dev/tls-certificate-source: DYNAMIC_CA}
+        certificateRefs: [{kind: Secret, name: {{ $signer | quote }}}]
+      allowedRoutes: {namespaces: {from: Same}, kinds: [{group: gateway.networking.k8s.io, kind: HTTPRoute}]}
+    {{- end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: TCPRoute
+metadata: {name: copilot-connect, namespace: infra-agentgateway}
+spec:
+  parentRefs: [{name: {{ $name }}, sectionName: ingress}]
+  rules:
+    - backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: copilot-connect}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: copilot-connect, namespace: infra-agentgateway}
+spec:
+  static: {host: "127.0.0.1", port: 3129}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: copilot-connect, namespace: infra-agentgateway}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }}, port: 3129}]
+  frontend:
+    connect: {mode: Tunnel}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  podSelector:
+    matchLabels: {gateway.networking.k8s.io/gateway-name: {{ $name }}}
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{port: 3128, protocol: TCP}]
+      from:
+        {{- range $cfg.allowedSourceCIDRs }}
+        - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
+{{- end }}

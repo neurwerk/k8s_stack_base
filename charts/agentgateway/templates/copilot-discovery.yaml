@@ -1,0 +1,75 @@
+{{- define "infra-agentgateway.copilotCredential" -}}
+("authorization" in request.headers && size(request.headers.raw()["authorization"]) == 1 && size(request.headers["authorization"]) <= 8192 && request.headers["authorization"].matches({{ ternary `^token [A-Za-z0-9._~-]+$` `^Bearer [A-Za-z0-9._~+/:;=-]+$` (eq . "api.github.com") | toJson }}))
+{{- end }}
+{{- if .Values.aiGateway.copilotProxy.enabled }}
+{{- range $host := prepend .Values.aiGateway.copilotProxy.inferenceHosts "api.github.com" }}
+{{- if eq $host "copilot-proxy.githubusercontent.com" }}{{ continue }}{{ end }}
+{{- $section := replace "." "-" $host }}
+{{- $name := printf "copilot-read-%s" $section }}
+{{- $paths := ternary (list "/copilot_internal/v2/token" "/copilot_internal/user") (list "/models") (eq $host "api.github.com") }}
+{{- $admission := dict "root" $ "entry" (dict "mode" "forward_proxy") "binding" (dict "id" "copilot-forward-proxy") }}
+{{- $strip := list "vscode-sessionid" "vscode-machineid" "editor-device-id" "x-vscode-user-agent-library-version" "x-agent-task-id" "x-interaction-id" "x-interaction-type" "x-initiator" "openai-intent" "sec-fetch-mode" "accept-language" }}
+{{- $accepted := concat $strip (list "host" "authorization" "accept" "accept-encoding" "connection" "content-length" "content-type" "user-agent" "x-github-api-version" "editor-version" "editor-plugin-version" "copilot-integration-id" "x-request-id") }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  parentRefs: [{name: copilot-forward-proxy, sectionName: {{ $section }}}]
+  hostnames: [{{ $host | quote }}]
+  rules:
+    - name: read
+      matches:
+        {{- range $paths }}
+        - method: GET
+          path: {type: Exact, value: {{ . | quote }}}
+        {{- end }}
+      backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: {{ $name }}}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ $name }}, sectionName: read}]
+  traffic:
+    phase: PostRouting
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - >-
+            ({{ include "infra-agentgateway.routeIdentityAuthorization" $admission | nindent 14 }}) &&
+            metadata.neurwerk_identity.provider_headers == ["authorization"] &&
+            size(metadata.neurwerk_identity.stripped_credential_headers) == 0 &&
+            request.method == "GET" && request.pathAndQuery in {{ $paths | toJson }} &&
+            size(request.body) == 0 && !("transfer-encoding" in request.headers) &&
+            (!("content-length" in request.headers) || request.headers["content-length"] == "0") &&
+            request.headers.raw().all(h, h in {{ $accepted | toJson }} &&
+            size(request.headers.raw()[h]) == 1 && (h == "authorization" || size(request.headers[h]) <= 512))
+    retry: {attempts: 1, precondition: 'false', codes: []}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  static: {host: {{ $host | quote }}, port: 443}
+  policies:
+    tls: {sni: {{ $host | quote }}, verifySubjectAltNames: [{{ $host | quote }}]}
+    # Control requests do not need machine/session identifiers, custom intents,
+    # cookies or client language data. Keep provider auth and version negotiation.
+    transformation:
+      request:
+        remove: {{ $strip | toJson }}
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - >-
+            ({{ include "infra-agentgateway.routeIdentityAuthorization" $admission | nindent 14 }}) &&
+            metadata.neurwerk_identity.path in {{ $paths | toJson }} &&
+            metadata.neurwerk_identity.method == "GET" &&
+            metadata.neurwerk_identity.provider_headers == ["authorization"] &&
+            request.pathAndQuery in {{ $paths | toJson }} && size(request.body) == 0 &&
+            ({{ include "infra-agentgateway.copilotCredential" $host }})
+{{- end }}
+{{- end }}

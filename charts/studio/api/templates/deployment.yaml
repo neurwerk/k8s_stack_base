@@ -190,6 +190,10 @@ spec:
               valueFrom:
                 secretKeyRef: {name: frontend-studio-usage-secret, key: reader-password}
             {{- end }}
+            {{- if .Values.aiGateway.copilotProxy.enabled }}
+            - name: STUDIO_COPILOT_PROXY_HOSTNAME
+              value: {{ required "copilotProxy.hostname is required" .Values.aiGateway.copilotProxy.hostname | quote }}
+            {{- end }}
             {{- if $gateway.enabled }}
             - name: STUDIO_GATEWAY_CATALOG_FILE
               value: /var/run/gateway/catalog/catalog.json

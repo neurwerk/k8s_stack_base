@@ -11,6 +11,11 @@
 {{- $listeners = append $listeners (dict "name" (printf "inspect-%s" $binding.id) "mode" "forward_proxy" "host" $binding.host "entries" (list (dict "prefix" "/" "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" $binding.credentialHeader))) }}
 {{- end }}
 {{- end }}
+{{- if .Values.aiGateway.copilotProxy.enabled }}
+{{- range $host := prepend .Values.aiGateway.copilotProxy.inferenceHosts "api.github.com" }}
+{{- $listeners = append $listeners (dict "name" (printf "copilot-%s" (replace "." "-" $host)) "gateway" "copilot-forward-proxy" "section" (replace "." "-" $host) "mode" "forward_proxy" "host" $host "copilot" true "entries" (list (dict "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" "authorization"))) }}
+{{- end }}
+{{- end }}
 {{- if .Values.aiGateway.selfHosted.enabled }}
 {{- $apiBindings = append $apiBindings (dict "id" "self-hosted") }}
 {{- end }}
@@ -48,7 +53,7 @@ metadata:
     {{- include "infra-agentgateway.aiLabels" $ | nindent 4 }}
 spec:
   targetRefs:
-    - {group: gateway.networking.k8s.io, kind: Gateway, name: infra-agentgateway-gateway, sectionName: {{ $listener.name }}}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: {{ $listener.gateway | default "infra-agentgateway-gateway" }}, sectionName: {{ $listener.section | default $listener.name }}}
   traffic:
     phase: PreRouting
     {{- if not $proxy }}
@@ -119,6 +124,13 @@ spec:
             {{- if $proxy }}
             && request.host in {{ list $listener.host (printf "%s:443" $listener.host) | toJson }}
             {{- end }}
+            {{- if $listener.copilot }}
+            && cidr("127.0.0.1/32").containsIP(source.rawAddress)
+            && request.scheme == "https"
+            && !has(jwt.sub) && !("proxy-authorization" in request.headers)
+            && !("authorization-neurwerk" in request.headers)
+            && !("authorization" in source.connectHeaders)
+            {{- end }}
     transformation:
       conditional:
         {{- range $entry := $listener.entries }}
@@ -136,6 +148,7 @@ spec:
         {{- if not $proxy }}{{ $condition = printf "%s && !(%s)" $path $discovery }}{{ end }}
         {{- $valid := "false" }}
         {{- if eq $entry.source "override" }}{{ $valid = include "infra-agentgateway.validProvider" $entry.credentialHeader }}{{ end }}
+        {{- if $listener.copilot }}{{ $valid = include "infra-agentgateway.copilotCredential" $listener.host }}{{ end }}
         {{- $condition = printf "%s && %s(%s)" $condition (ternary "" "!" (eq $variant "provider")) $valid }}
         {{- if eq $variant "provider" }}{{ $preserve = $entry.credentialHeader }}{{ end }}
         {{- end }}
@@ -173,7 +186,7 @@ metadata:
   namespace: infra-agentgateway
 spec:
   targetRefs:
-    - {group: gateway.networking.k8s.io, kind: Gateway, name: infra-agentgateway-gateway, sectionName: {{ $listener.name }}}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: {{ $listener.gateway | default "infra-agentgateway-gateway" }}, sectionName: {{ $listener.section | default $listener.name }}}
   traffic:
     phase: PostRouting
     headerModifiers:

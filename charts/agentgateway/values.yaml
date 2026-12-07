@@ -93,6 +93,14 @@ aiGateway:
   # Empty, omitted, or null approvals deny product access. Approved clients
   # require the agentgateway audience as well as the user's own permissions.
   approvedOidcClients: [] # [{clientId: example-addon, bindings: [example-api]}]
+  copilotProxy:
+    enabled: false
+    hostname: ""
+    # Bind TCP 3128 only on this private node interface. No shared ingress.
+    hostIP: ""
+    allowedSourceCIDRs: []
+    # Select exact native model-service hosts; the GitHub token service is fixed.
+    inferenceHosts: []
   selfHosted:
     # Opt in after compatible catalog readers and native credential delivery are ready.
     enabled: false

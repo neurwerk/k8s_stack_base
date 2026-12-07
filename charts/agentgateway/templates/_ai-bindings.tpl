@@ -38,7 +38,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if ne $cfg.enabled true }}{{ fail "aiGateway.enabled must be true; the unbound gateway has been removed" }}{{ end -}}
 {{- if $cfg.enabled -}}
 {{- range $key, $_ := $cfg -}}
-{{- if not (has $key (list "enabled" "apiPort" "proxy" "approvedOidcClients" "selfHosted")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
+{{- if not (has $key (list "enabled" "apiPort" "proxy" "copilotProxy" "approvedOidcClients" "selfHosted")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- if hasKey .Values "mcp" }}{{ fail "root mcp has been removed; use mcp-servers" }}{{ end -}}
 {{- $entries := list -}}
@@ -103,7 +103,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- $routes := $binding.routes -}}
 {{- if not (kindIs "map" $routes) }}{{ fail "providers require routes.api and routes.inspected" }}{{ end -}}
-{{- range $key, $_ := $routes }}{{ if not (has $key (list "api" "inspected")) }}{{ fail "unknown provider route" }}{{ end }}{{ end -}}
+{{- range $key, $_ := $routes }}{{ if not (has $key (list "api" "inspected" "copilot")) }}{{ fail "unknown provider route" }}{{ end }}{{ end -}}
 {{- range $kind := list "api" "inspected" -}}
 {{- $route := get $routes $kind -}}
 {{- if not (kindIs "map" $route) }}{{ fail "providers require routes.api and routes.inspected" }}{{ end -}}
@@ -112,6 +112,11 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- $_ := set $binding "api" $routes.api.enabled -}}
 {{- $_ := set $binding "inspect" $routes.inspected.enabled -}}
+{{- $copilot := ($routes.copilot | default dict).enabled | default false -}}
+{{- if $copilot }}{{ $_ := set $binding "copilot" true }}{{ end -}}
+{{- if or $copilot (eq $binding.provider "Copilot") (eq $binding.providerId "github-copilot") -}}
+{{- if not (and $copilot $cfg.copilotProxy.enabled (eq $binding.group "external-subscription-providers") (eq $binding.provider "Copilot") (eq $binding.providerId "github-copilot") (not $binding.api) (not $binding.inspect) (eq (toJson $sources) `["override"]`)) }}{{ fail "Copilot requires the dedicated listener, subscription group, provider Copilot/github-copilot and override credentials only" }}{{ end -}}
+{{- end -}}
 {{- if hasKey $routes.api "path" }}{{ $_ := set $binding "apiPath" $routes.api.path }}{{ end -}}
 {{- $_ := set $binding "local" (eq (toJson $binding.credentialSources) `["none"]`) -}}
 {{- if not (hasKey $binding "normalizeStreamCreated") }}{{ $_ := set $binding "normalizeStreamCreated" false }}{{ end -}}
@@ -122,9 +127,9 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- range $flag := list "api" "inspect" "local" -}}
 {{- if not (kindIs "bool" (get $binding $flag)) }}{{ fail "binding api/inspect/local must be booleans" }}{{ end -}}
 {{- end -}}
-{{- if not (or $binding.api $binding.inspect) }}{{ fail "a binding needs an API or inspection entry" }}{{ end -}}
+{{- if not (or $binding.api $binding.inspect $copilot) }}{{ fail "a binding needs an API or inspection entry" }}{{ end -}}
 {{- if and $binding.api (not $.Values.externalGateway.enabled) }}{{ fail "API bindings require externalGateway.enabled for their advertised HTTPS URLs" }}{{ end -}}
-{{- if not (has $binding.provider (list "OpenAI" "Openrouter" "Deepseek" "Anthropic" "Gemini" "Custom")) }}{{ fail "binding provider has no admitted native path mapping" }}{{ end -}}
+{{- if not (has $binding.provider (list "OpenAI" "Openrouter" "Deepseek" "Anthropic" "Gemini" "Custom" "Copilot")) }}{{ fail "binding provider has no admitted native path mapping" }}{{ end -}}
 {{- if and (eq $binding.provider "Custom") (not $binding.local) }}{{ fail "Custom bindings are reserved for explicit credential-free self-hosted models" }}{{ end -}}
 {{- if and $binding.local (ne $binding.group "self-hosted-api-providers") }}{{ fail "credential-free providers require the self-hosted group" }}{{ end -}}
 {{- if and (eq $binding.provider "Gemini") $binding.api }}{{ fail "Gemini API mounts require separate /bindings/<id>/v1beta acceptance; use api:false with inspected native Google paths" }}{{ end -}}
@@ -138,6 +143,10 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $url := $binding.upstreamURL | default "" -}}
 {{- $parsed := include "infra-agentgateway.validateBindingUpstream" (dict "url" $url "local" $binding.local "field" "binding") | fromJson -}}
 {{- $host := first (splitList ":" $parsed.host) -}}
+{{- if $copilot -}}
+{{- if not (and (has $host $cfg.copilotProxy.inferenceHosts) (eq $url (printf "https://%s" $host))) }}{{ fail "Copilot requires the exact HTTPS origin of a selected inference host" }}{{ end -}}
+{{- if and (eq $host "copilot-proxy.githubusercontent.com") (ne (toJson $binding.profiles) `["github-copilot-inline-v1"]`) }}{{ fail "the Copilot completions proxy only supports the inline profile" }}{{ end -}}
+{{- end -}}
 {{- if and (not $binding.local) (ne $parsed.scheme "https") }}{{ fail "provider credentials require verified upstream HTTPS" }}{{ end -}}
 {{- $authority := $parsed.host -}}
 {{- if or (and (eq $parsed.scheme "https") (hasSuffix ":443" $authority)) (and (eq $parsed.scheme "http") (hasSuffix ":80" $authority)) }}{{ $authority = $host }}{{ end -}}
@@ -150,7 +159,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if hasKey $hosts $host }}{{ fail "only one inspected binding may own each exact hostname" }}{{ end -}}
 {{- $_ := set $hosts $host true -}}
 {{- end -}}
-{{- if or (not (kindIs "slice" $binding.profiles)) (empty $binding.profiles) (gt (len $binding.profiles) 2) (ne (len $binding.profiles) (len (uniq $binding.profiles))) }}{{ fail "binding profiles must select one or two unique implemented profiles" }}{{ end -}}
+{{- if or (not (kindIs "slice" $binding.profiles)) (empty $binding.profiles) (gt (len $binding.profiles) (ternary 3 2 $copilot)) (ne (len $binding.profiles) (len (uniq $binding.profiles))) }}{{ fail "binding profiles must select unique implemented profiles" }}{{ end -}}
 {{- range $profile := $binding.profiles -}}
 {{- if or (not (hasKey $profiles $profile)) (not (has $binding.provider ((get $profiles $profile).providers | default list))) }}{{ fail "binding profile/provider combination has no admitted native path mapping" }}{{ end -}}
 {{- $_ := set $binding "credentialHeader" (get $profiles $profile).credentialHeader -}}
@@ -163,7 +172,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if or (ne (len $binding.profiles) 1) (ne (toJson $sources) `["override"]`) }}{{ fail "Codex bindings require only openai-codex-responses-v1 and credentialSources: [override]" }}{{ end -}}
 {{- if ne $url "https://chatgpt.com/backend-api/codex" }}{{ fail "Codex bindings require upstreamURL: https://chatgpt.com/backend-api/codex" }}{{ end -}}
 {{- end -}}
-{{- if and (eq $binding.group "external-subscription-providers") (not (has "openai-codex-responses-v1" $binding.profiles)) }}{{ fail "subscription providers require an admitted subscription profile" }}{{ end -}}
+{{- if and (eq $binding.group "external-subscription-providers") (not $copilot) (not (has "openai-codex-responses-v1" $binding.profiles)) }}{{ fail "subscription providers require an admitted subscription profile" }}{{ end -}}
 {{- $selectedModels := $binding.models | default list -}}
 {{- $aggregateChat := and $selfHosted.enabled (eq $binding.id $selfHosted.chatBindingId) -}}
 {{- range $id := $binding.catalogModels | default list -}}
@@ -197,6 +206,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if hasKey $destinations $name }}{{ fail "each canonical model must belong to exactly one provider/upstream binding" }}{{ end -}}
 {{- $_ := set $destinations $name true -}}
 {{- $normalized := mergeOverwrite (dict "piiEnabled" true "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
+{{- if and $copilot (or (not $normalized.piiEnabled) $normalized.contentTracingEnabled (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot requires PII inspection, disabled content tracing, and an exact native model/engine ID" }}{{ end -}}
 {{- $streamFix := $binding.normalizeStreamCreated -}}
 {{- if hasKey $model "normalizeStreamCreated" -}}
 {{- if not (kindIs "bool" $model.normalizeStreamCreated) }}{{ fail "model normalizeStreamCreated must be boolean" }}{{ end -}}
@@ -268,6 +278,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- range $alias := keys $aliases | sortAlpha -}}
 {{- $paths = append $paths (printf "/v1beta/models/%s:%s" $alias $operation.id) -}}
 {{- end -}}
+{{- else if eq $profileId "github-copilot-inline-v1" -}}
+{{- range $model := $models }}{{ $paths = append $paths (printf "/v1/engines/%s/completions" $model.upstreamModel) }}{{ end -}}
 {{- else -}}
 {{- $paths = list $profile.path -}}
 {{- end -}}
