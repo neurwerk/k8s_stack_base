@@ -616,6 +616,12 @@ class GroupedGatewayTests(unittest.TestCase):
             expression, = traffic["authorization"]["policy"]["matchExpressions"]
             for claims, kind, principal, permissions, allowed in [
                 (jwt, "", "", [], owner_aware),
+                ({**jwt, "sid": "Ab_cd-Ef0123456789ABCDEF"}, "", "", [], owner_aware),
+                ({**jwt, "sid": ""}, "", "", [], False),
+                ({**jwt, "sid": "Ab/cd-Ef0123456789ABCDEF"}, "", "", [], False),
+                ({**jwt, "sid": "Ab_cd-Ef0123456789ABCDE"}, "", "", [], False),
+                ({**jwt, "sid": "Ab_cd-Ef0123456789ABCDEF",
+                  "resource_access": {"agentgateway": {"roles": ["llm:invoke"]}}}, "", "", [], False),
                 ({**jwt, "client_id": "service"}, "", "", [], False),
                 ({**jwt, "preferred_username": "service-account-app"}, "", "", [], False),
                 ({key: value for key, value in jwt.items() if key != "sid"}, "", "", [], False),
