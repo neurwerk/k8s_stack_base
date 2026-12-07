@@ -1,14 +1,13 @@
 apiVersion: platform.neurwerk.com/v1alpha1
 kind: PlatformRelease
 metadata:
-  name: v0.3.46
+  name: v0.3.47
 spec:
-  version: 0.3.46
-  releaseDate: '2026-12-06'
-  summary: Studio 0.29.2, extProc 0.25.3 and PII Engine 0.17.2 use consistent self-hosted wording. The
-    optional self-hosted gateway adds scoped native routes and owner-aware diarization. Stage the selected
-    worker credentials before activation and move callers of the selected Chat binding to /self-hosted/api/v1
-    when enabling it. Initial-admin gateway permissions are opt-in.
+  version: 0.3.47
+  releaseDate: '2026-12-07'
+  summary: Pin Studio 0.29.3 for the API, web and collector, and enable verified HTTPS forwarding for
+    optional native external Docling. Preserve the existing Serve key and use stack-setup 0.8.19 to prepare
+    the managed caller grant and verifier before enabling gateway mode.
   trust:
     signerIdentity: platform-release
     algorithm: ssh-ed25519
@@ -17,7 +16,7 @@ spec:
     stableUpgrade: supported
     upgradesFromAlphaRevisions: []
     downgrade: unsupported
-    recovery: component-native-restore
+    recovery: forward-fix
   packages:
     default:
     - releases/namespaces
@@ -338,7 +337,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.13.2
+      version: 5.13.3
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
@@ -1160,36 +1159,21 @@ spec:
       node: 24.20.0
       lua: 5.4.9
   provenance:
-    previousTag: v0.3.45
-    includedThrough: c77b28003b6bbbc8c29f3d832f8925d2e60b0294
+    previousTag: v0.3.46
+    includedThrough: ea218e720397300389c95007ed53a94aec037287
     commits:
-    - 67d907aeb8a6b046c93d7bc9227b512b9ac7265d
-    - aca636c533eee8544431a98e07d804002c10ea47
-    - c56a4c735977dfda9da11678e751e346265837cb
-    - 7411c6f03276ea792e5348e6fa335619c75fb821
-    - 7b4cf08ff96f565b6a320e8c03a8996a4a83fafd
-    - 28d7e871297ddc695210bd34f5314587b6b0575b
-    - 57acbd3f1594d99f5741bf7ba6299621bba93acb
-    - 404384f815e97a309ff076971a1c572082a92fae
-    - 865b879e5964e7c71f8bf4b1811ee1faa2118b17
-    - 5d4a93bc11f6a535f5ad1c59fa532f7820c87e36
-    - 54769db3b02cc1a64e722ae40b79fd0e6dbf850e
-    - f028cf65c140f2fc66fc15386b438100fd56bef2
-    - 3a94a3646ca22425b30f25f9958895af71b0f6e6
-    - c23e08fea074dd30ff026b8153554d0e111d7ef5
-    - 7b46421b9a1782f9b9969bfc413325f0522d7b6f
-    - bf4976d9da1a91a44f5cfbf7b16d0eca8e88fe5d
-    - 33a492a40d17d149ef355733c2b0b09ccb15a052
-    - 18ac42c7883483fc327a795bff15de8019206659
-    - 479d054c6a349d9c8bd0a6cef69632b9aee9111e
-    - 17d04b3b2f99433a2047dbc4de3b926ad08b390f
-    - 00cc1480fc9bfcad3249bd348b15b0c965097796
-    - 2d44c68524d06c6f6e99bf0e18e3b5d7fbfb3fde
-    - 456a46fbe142f39e2af221ac8f8086262e4c0090
-    - 9000a61bb1f2ee0f5dcff7d6ec5a9cc2f75679da
-    - a3aa3ad313cfaebaa8bec91f3b00f3125147bda2
-    - 549caa4c4ab0346c4bad47a637d9485a959782f4
-    - c6d5fedf6721e33cda92ca49bf179fb391628237
-    - 2879f5eb6ee8900c58e78a0a7d8cf8d6fb21a02f
-    - c77b28003b6bbbc8c29f3d832f8925d2e60b0294
-    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.45...c77b28003b6bbbc8c29f3d832f8925d2e60b0294
+    - 72fb73f51ce55dbf723c41553e3bb991df6c36c1
+    - c79d328db040fe889dfe8413906855374638bfcd
+    - 1e010f54ae76c681b6cf7ea89b8da214a84a991c
+    - 1d5c8dac6756de526a763e62f88b3e199b508336
+    - d86f6531594e5f20e1195c7e19eaaf670f8337e6
+    - 2d21eaef2e3986b256a90a41a523b2ca5ee2307e
+    - 578b71527835d855e9799b67998291484e90e6c0
+    - 5eabfa0389afb1ecea6e2c6d7b57956e049775c0
+    - c6a5034a250528a013ee92a397a00b6c0e3e71dc
+    - f8205d5bc430534b5c9eb23d881a9143840a854f
+    - 083a114f864a8e14b06185deb62f2066406f1b61
+    - 203d4e43e23c8a197f4f1b4617996a942ce0ff3a
+    - 86b55b0b94a917bc641f89743736607658d50564
+    - ea218e720397300389c95007ed53a94aec037287
+    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.46...ea218e720397300389c95007ed53a94aec037287
