@@ -9,6 +9,10 @@ upgrade path.
 
 ## [Unreleased]
 
+## [0.3.47] - 2026-12-07
+
+
+
 ## [0.3.44] - 2026-12-01
 
 - Upgrade the operations database to DocumentDB 1.2.0 on PostgreSQL 18. The first startup updates the existing extension catalogs. Back up the instance before adoption; see the [migration and recovery notes](release/migrations/v0.3.44.md).
