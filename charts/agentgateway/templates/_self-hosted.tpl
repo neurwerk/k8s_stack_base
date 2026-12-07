@@ -156,7 +156,8 @@
 {{- end -}}
 {{- if eq (.settings.sessionOwnership | default "") "gateway-principal" -}}
 {{- $uuid := include "infra-agentgateway.diarizationUUID" . | toJson -}}
-((has(jwt.sub) && jwt.sub.matches({{ $uuid }}) && has(jwt.sid) && type(jwt.sid) == string && jwt.sid.matches({{ $uuid }}) &&
+((has(jwt.sub) && jwt.sub.matches({{ $uuid }}) && has(jwt.sid) && type(jwt.sid) == string &&
+  (jwt.sid.matches({{ $uuid }}) || jwt.sid.matches("^[A-Za-z0-9_-]{24}$")) &&
   !has(jwt.client_id) && !has(jwt.clientId) &&
   (!has(jwt.preferred_username) || !jwt.preferred_username.startsWith("service-account-"))) ||
  (!has(jwt.sub) && {{ .identity }}.principal_id.matches({{ $uuid }}) &&
