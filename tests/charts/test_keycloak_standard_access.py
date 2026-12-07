@@ -15,6 +15,7 @@ CHART = "keycloak/realm-config/realm-roles"
 LLM = "/access/neurwerk-llm-all-users"
 MCP = "/access/neurwerk-mcp-all-users"
 APPLICATION = "/access/neurwerk-ai-application-users"
+SPEECH = "/access/neurwerk-speech-default-users"
 INITIAL_ADMIN_GATEWAY = "/access/neurwerk-initial-admin-gateway-permissions"
 
 
@@ -31,7 +32,7 @@ class KeycloakStandardAccessTests(unittest.TestCase):
             for role in role_names.split(",")
         }
         expected.update({name: {"realmRoles": []} for name in (
-            LLM, MCP, APPLICATION, INITIAL_ADMIN_GATEWAY, "/access/neurwerk-mcp-glitchtip-users",
+            LLM, MCP, APPLICATION, SPEECH, INITIAL_ADMIN_GATEWAY, "/access/neurwerk-mcp-glitchtip-users",
             "/access/neurwerk-llm-default-users", "/access/neurwerk-mcp-default-users")})
         for group in expected.values():
             group["clientRoles"] = {"agentgateway": []}
@@ -118,15 +119,17 @@ class KeycloakStandardAccessTests(unittest.TestCase):
         model = "model:remote/openrouter/acme/model:invoke"
         mcp = "mcp:example:invoke"
         application = "application:assistant:invoke"
+        speech = ["model:self-hosted/stt-general:invoke", "model:self-hosted/diarization-general:invoke"]
         provider = "provider:example:global-use"
         values = {
             "openrouterCatalog": selected,
             "authKeycloak": {
                 "platformAdminRoleExclusions": ["langfuse-admin"],
-                "agentgatewayClientRoles": ["llm:invoke", mcp, application, provider],
+                "agentgatewayClientRoles": ["llm:invoke", mcp, application, provider, *speech],
                 "agentgatewayAccessGroups": {
                     LLM: ["llm:invoke", model, model, provider],
                     MCP: ["llm:invoke", mcp],
+                    SPEECH: ["llm:invoke", *speech],
                     APPLICATION: ["llm:invoke", application, provider],
                 },
             },
@@ -149,6 +152,9 @@ class KeycloakStandardAccessTests(unittest.TestCase):
         self.assertEqual(groups.pop(MCP), {
             "realmRoles": [], "clientRoles": {"agentgateway": ["llm:invoke", mcp]},
         })
+        self.assertEqual(groups.pop(SPEECH), {
+            "realmRoles": [], "clientRoles": {"agentgateway": ["llm:invoke", *speech]},
+        })
         self.assertEqual(groups.pop(APPLICATION), {
             "realmRoles": [], "clientRoles": {"agentgateway": ["llm:invoke", application, provider]},
         })
@@ -157,7 +163,7 @@ class KeycloakStandardAccessTests(unittest.TestCase):
             group["clientRoles"] == {"agentgateway": []} for group in groups.values()
         ))
 
-        for removed in (LLM, MCP, APPLICATION):
+        for removed in (LLM, MCP, APPLICATION, SPEECH):
             with self.subTest(removed=removed):
                 del values["authKeycloak"]["agentgatewayAccessGroups"][removed]
                 updated = json.loads(env_value(render(CHART, values), "KC_ACCESS_GROUPS"))
@@ -268,6 +274,7 @@ class KeycloakStandardAccessTests(unittest.TestCase):
             ({"agentgatewayAccessGroups": {LLM: [mcp]}}, {}, "cannot grant cross-resource role"),
             ({"agentgatewayAccessGroups": {LLM: [application]}}, {}, "cannot grant cross-resource role"),
             ({"agentgatewayAccessGroups": {MCP: [model]}}, {}, "cannot grant cross-resource role"),
+            ({"agentgatewayAccessGroups": {SPEECH: [model]}}, {}, "cannot grant cross-resource role"),
             ({"agentgatewayAccessGroups": {MCP: [application]}}, {}, "cannot grant cross-resource role"),
             ({"agentgatewayAccessGroups": {MCP: [provider]}}, {}, "cannot grant cross-resource role"),
             ({"agentgatewayAccessGroups": {APPLICATION: [model]}}, {}, "cannot grant cross-resource role"),

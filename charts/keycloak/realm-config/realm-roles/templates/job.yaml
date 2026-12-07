@@ -56,6 +56,7 @@
 {{- $resourcePrefixes := dict
       "/access/neurwerk-llm-all-users" (list "model:" "provider:")
       "/access/neurwerk-llm-default-users" (list "model:" "provider:")
+      "/access/neurwerk-speech-default-users" (list "model:self-hosted/stt-general:" "model:self-hosted/diarization-general:")
       "/access/neurwerk-mcp-all-users" (list "mcp:")
       "/access/neurwerk-mcp-default-users" (list "mcp:")
       "/access/neurwerk-mcp-glitchtip-users" (list "mcp:glitchtip:")
