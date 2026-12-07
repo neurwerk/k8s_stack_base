@@ -419,6 +419,80 @@ class DoclingTests(unittest.TestCase):
             with self.subTest(override=override):
                 self.assertNotEqual(render("docling", {"docling": docling | override}, check=False).returncode, 0)
 
+    def test_gateway_external_docling_uses_a_separate_verified_origin(self):
+        values = gateway_test.binding_values()
+        values["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/docling-standard:invoke")
+        values["infraAgentgatewayWrapper"] = {"hostname": "gateway.example.test"}
+        document = {
+            "enabled": True,
+            "upstreamURL": "https://docling.example.test",
+            "address": "10.20.30.50",
+            "caConfigMap": "docling-gateway-ca",
+        }
+        values["aiGateway"]["selfHosted"] = {
+            "enabled": True, "chatBindingId": "local", "document": document,
+        }
+        values["docling"] = {
+            "enabled": True, "mode": "external",
+            "external": {"url": "http://10.20.30.40:8011", "port": 8011,
+                         "allowHttp": True, "cidrs": ["10.20.30.40/32"]},
+            "ingress": {"enabled": True, "host": "docling.example.test"},
+            "gateway": {"enabled": True, "registrationEnabled": True},
+        }
+        gateway = render("agentgateway", values)
+        backend = resource(gateway, "AgentgatewayBackend", "ai-native-docling")["spec"]
+        self.assertEqual(backend["static"], {"host": "10.20.30.50", "port": 443})
+        self.assertEqual(backend["policies"]["tls"], {
+            "sni": "docling.example.test",
+            "verifySubjectAltNames": ["docling.example.test"],
+            "caCertificateRefs": [{"kind": "ConfigMap", "name": "docling-gateway-ca", "key": "ca.crt"}],
+        })
+        self.assertEqual(backend["policies"]["auth"], {
+            "secretRef": {"name": "agentgateway-docling-runtime", "key": "api-key"},
+            "location": {"header": {"name": "x-api-key"}},
+        })
+        route = resource(gateway, "HTTPRoute", "ai-native-docling")["spec"]
+        for rule in route["rules"]:
+            self.assertEqual(rule["backendRefs"], [
+                {"group": "agentgateway.dev", "kind": "AgentgatewayBackend", "name": "ai-native-docling"},
+            ])
+            self.assertEqual(rule["filters"][0]["urlRewrite"]["hostname"], "docling.example.test")
+
+        direct = render("docling", values, namespace="docling")
+        direct_route = resource(direct, "HTTPRoute")["spec"]
+        self.assertEqual(direct_route["hostnames"], ["docling.example.test"])
+        self.assertEqual(direct_route["rules"][0]["backendRefs"], [{"name": "docling-external", "port": 8011}])
+        endpoints = resource(direct, "EndpointSlice", "docling-external")
+        self.assertEqual(endpoints["endpoints"][0]["addresses"], ["10.20.30.40"])
+        self.assertEqual(endpoints["ports"], [{"name": "http", "port": 8011, "protocol": "TCP"}])
+
+        processor = render("agentgateway-extproc", values)
+        self.assertEqual(env_value(processor, "EXTPROC_DOCLING__GATEWAY_BASE_URL"), "https://gateway.example.test")
+        self.assertEqual(env_value(processor, "EXTPROC_DOCLING__MODE"), "gateway")
+        deployment = resource(processor, "Deployment")["spec"]["template"]
+        self.assertEqual(deployment["metadata"]["labels"]["neurwerk.com/docling-transport"], "gateway")
+        env = deployment["spec"]["containers"][0]["env"]
+        key = next(item for item in env if item["name"] == "EXTPROC_DOCLING__GATEWAY_API_KEY")
+        self.assertEqual(key["valueFrom"]["secretKeyRef"], {"name": "extproc-docling-gateway-key", "key": "api-key"})
+        self.assertNotIn("monitor-agentgateway-extproc-docling-secret", processor.stdout)
+        for name in ("monitor-agentgateway-extproc-network-policy", "monitor-agentgateway-extproc-docling-gateway"):
+            egress = resource(processor, "NetworkPolicy", name)["spec"]["egress"]
+            self.assertFalse(any("ipBlock" in peer for rule in egress for peer in rule["to"]))
+        gateway_egress = resource(processor, "NetworkPolicy", "monitor-agentgateway-extproc-docling-gateway")["spec"]
+        self.assertEqual(gateway_egress["egress"], [{
+            "to": [{
+                "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+                "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
+            }],
+            "ports": [{"port": 443, "protocol": "TCP"}],
+        }])
+
+        document["upstreamURL"] = "https://gateway.example.test"
+        failed = render("agentgateway", values, check=False)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn("AgentGateway caller hostname", failed.stderr)
+
+    def test_native_document_permissions_and_routes(self):
         values = gateway_test.binding_values()
         values["aiGateway"]["selfHosted"] = {
             "enabled": True, "chatBindingId": "local", "document": {"enabled": True},
