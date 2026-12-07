@@ -157,8 +157,8 @@ packages:
     chartPrefixes: []
     prerequisites:
     - name: openbao-stack-setup
-      version: 0.8.16
-      source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/1813ac3273a5eca7043a57c5cc5903f47fa56e1d
+      version: 0.8.19
+      source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/e74fb9a61a35c00e19b85aab6103b1c9e969f613
   - path: releases/agentgateway/native-secret-sync/diarization-gateway
     status: included
     reason: Deliver the gateway-only key before enabling owner-aware diarization. The public route uses
