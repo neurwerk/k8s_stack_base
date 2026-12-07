@@ -77,6 +77,12 @@ infraAgentgatewayWrapper:
 externalGateway:
   enabled: false
 
+# Shared Traefik client values. The host port can differ from the Gateway listener port.
+traefik:
+  ports:
+    websecure:
+      exposedPort: 443
+
 # Native inspected entry modes. These require the coordinated v6 extProc/bridge
 # release; selecting values does not update those images or qualify a browser.
 aiGateway:

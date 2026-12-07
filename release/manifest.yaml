@@ -325,21 +325,19 @@ spec:
   exceptions:
   - artifact: charts/postgres/operations:documentdb-database-rbac
     owner: platform
-    expires: 2026-11-27
-    reason: DocumentDB 0.116.0 requires readWriteAnyDatabase plus clusterAdmin for a secondary write user
-      and does not support database-scoped readWrite. Only one document-store product may use this instance;
-      another Mongo-compatible product requires a separate instance. Native user creation also requires
-      narrowly scoped, temporary PostgreSQL CREATEROLE and documentdb_admin_role delegation capabilities.
+    reason: The secondary write-user provisioner verifies readWriteAnyDatabase plus clusterAdmin on the
+      DocumentDB 1.2.0 operations server. Only one document-store product may use this instance; another
+      Mongo-compatible product requires a separate instance. Native user creation also requires narrowly
+      scoped, temporary PostgreSQL CREATEROLE and documentdb_admin_role delegation capabilities.
   - artifact: charts/postgres/operations:privilege-escalation-container
     owner: platform
-    expires: 2026-11-27
     reason: The reviewed upstream DocumentDB local image requires passwordless sudo to prepare runtime
       directories before dropping back to UID 1000.
   artifacts:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.13.2
+      version: 5.13.3
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
