@@ -113,12 +113,15 @@
 {{- $host := first (splitList ":" $url.host) -}}
 {{- if or (eq $host "localhost") (hasSuffix ".localhost" $host) (and (eq $url.scheme "http") (not (regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)[0-9.]+$` $host))) }}{{ fail "native runtimes require HTTPS or an explicit private HTTP IPv4 address" }}{{ end -}}
 {{- if and $binding.rewriteHost (gt (len $host) 253) }}{{ fail "native Docling upstream hostname cannot exceed 253 characters" }}{{ end -}}
-{{- if and (eq $binding.id "docling") $binding.fixedAddress (eq $host $.Values.infraAgentgatewayWrapper.hostname) -}}
-{{- fail "native external Docling cannot use the AgentGateway caller hostname as its upstream origin" -}}
-{{- end -}}
 {{- $port := ternary 443 80 (eq $url.scheme "https") -}}
 {{- if contains ":" $url.host }}{{ $port = int (last (splitList ":" $url.host)) }}{{ end -}}
 {{- if gt $port 65535 }}{{ fail "native runtime port must be at most 65535" }}{{ end -}}
+{{- if and (eq $binding.id "docling") $binding.fixedAddress $.Values.externalGateway.enabled (eq $url.scheme "https") -}}
+{{- $gateway := $.Values.infraAgentgatewayWrapper -}}
+{{- if and (eq $port (int $gateway.ports.gateway.tls)) (eq (trimSuffix "." $host) (trimSuffix "." (lower $gateway.hostname))) -}}
+{{- fail "native external Docling cannot use the AgentGateway caller HTTPS listener as its upstream origin" -}}
+{{- end -}}
+{{- end -}}
 {{- if $binding.fixedAddress -}}
 {{- $address := $binding.address | default "" -}}
 {{- if not (regexMatch `^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)([0-9]{1,3}\.)*[0-9]{1,3}$` $address) }}{{ fail "native runtime address must be an explicit private IPv4 address" }}{{ end -}}

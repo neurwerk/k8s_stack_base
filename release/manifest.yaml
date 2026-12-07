@@ -340,7 +340,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.13.2
+      version: 5.13.3
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
