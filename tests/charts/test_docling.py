@@ -490,7 +490,45 @@ class DoclingTests(unittest.TestCase):
         document["upstreamURL"] = "https://gateway.example.test"
         failed = render("agentgateway", values, check=False)
         self.assertNotEqual(failed.returncode, 0)
-        self.assertIn("AgentGateway caller hostname", failed.stderr)
+        self.assertIn("AgentGateway caller HTTPS listener", failed.stderr)
+
+    def test_external_docling_legacy_origin_can_share_the_gateway_hostname_on_another_port(self):
+        values = gateway_test.binding_values()
+        values["authKeycloak"]["agentgatewayClientRoles"].append("model:self-hosted/docling-standard:invoke")
+        values["infraAgentgatewayWrapper"] = {"hostname": "gateway.example.test"}
+        values["aiGateway"]["selfHosted"] = {
+            "enabled": True, "chatBindingId": "local",
+            "document": {"enabled": True, "address": "10.20.30.50"},
+        }
+        external = {"url": "https://gateway.example.test:8443", "caConfigMap": "legacy-docling-ca"}
+        values["docling"] = {"enabled": True, "mode": "external", "external": external}
+
+        result = render("agentgateway", values)
+        public = resource(result, "Gateway", "infra-agentgateway-external-gateway")["spec"]["listeners"][0]
+        self.assertEqual((public["hostname"], public["port"]), ("gateway.example.test", 443))
+        backend = resource(result, "AgentgatewayBackend", "ai-native-docling")["spec"]
+        self.assertEqual(backend["static"], {"host": "10.20.30.50", "port": 8443})
+        self.assertEqual(backend["policies"]["tls"], {
+            "sni": "gateway.example.test",
+            "verifySubjectAltNames": ["gateway.example.test"],
+            "caCertificateRefs": [{"kind": "ConfigMap", "name": "legacy-docling-ca", "key": "ca.crt"}],
+        })
+        route = resource(result, "HTTPRoute", "ai-native-docling")["spec"]
+        self.assertTrue(all("hostname" not in rule["filters"][0]["urlRewrite"] for rule in route["rules"]))
+
+        for origin, listener_port, exposed_port in (
+            ("https://gateway.example.test", 8443, 443),
+            ("https://gateway.example.test.:443/", 8443, 443),
+            ("https://gateway.example.test:8443", 8443, 443),
+            ("https://gateway.example.test:9443", 8443, 9443),
+        ):
+            with self.subTest(origin=origin, listener_port=listener_port, exposed_port=exposed_port):
+                external["url"] = origin
+                values["infraAgentgatewayWrapper"]["ports"] = {"gateway": {"tls": listener_port}}
+                values["traefik"] = {"ports": {"websecure": {"port": listener_port, "exposedPort": exposed_port}}}
+                rejected = render("agentgateway", values, check=False)
+                self.assertNotEqual(rejected.returncode, 0)
+                self.assertIn("AgentGateway caller HTTPS listener", rejected.stderr)
 
     def test_native_document_permissions_and_routes(self):
         values = gateway_test.binding_values()
