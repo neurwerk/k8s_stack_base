@@ -121,6 +121,7 @@ spec:
             {{- end }}
     transformation:
       conditional:
+        {{- $branches := 0 }}
         {{- range $entry := $listener.entries }}
         {{- $path := "true" }}
         {{- if not $proxy }}{{ $path = printf `%s.exists(p, request.path.startsWith(p))` ($entry.paths | toJson) }}{{ end }}
@@ -139,6 +140,8 @@ spec:
         {{- $condition = printf "%s && %s(%s)" $condition (ternary "" "!" (eq $variant "provider")) $valid }}
         {{- if eq $variant "provider" }}{{ $preserve = $entry.credentialHeader }}{{ end }}
         {{- end }}
+        {{- $branches = add1 $branches }}
+        {{- if or (gt $branches 16) (gt (len $condition) 16384) }}{{ fail "listener admission exceeds native transformation limits" }}{{ end }}
         - condition: {{ $condition | squote }}
           policy:
             request:

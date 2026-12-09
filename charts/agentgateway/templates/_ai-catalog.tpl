@@ -5,7 +5,13 @@
 {{- $selfHosted := .Values.aiGateway.selfHosted }}
 {{- $profiles := list }}
 {{- range $id := keys $profileMap | sortAlpha }}
-{{- $profile := deepCopy (get $profileMap $id) }}
+{{- $row := get $profileMap $id }}
+{{- $profile := pick $row "revision" "limitations" }}
+{{- $operations := list }}
+{{- range $row.operations }}
+{{- $operations = append $operations (pick . "id" "support" "restoration_scope" "limitations" "evidence_ref" "verified_at") }}
+{{- end }}
+{{- $_ := set $profile "operations" $operations }}
 {{- if and (eq $id "nemotron-diarization-stream-v1") $selfHosted.enabled (hasKey $selfHosted.runtimes "diarization-general") }}
 {{- $settings := get $selfHosted.runtimes "diarization-general" }}
 {{- $access := "Only the designated managed API key principal can connect." }}
@@ -16,7 +22,6 @@
 {{- $endpoint := printf "GET wss://%s/self-hosted/api/v1/audio/diarization/stream (WebSocket upgrade, protocol version 1)." $.Values.infraAgentgatewayWrapper.hostname }}
 {{- $_ := set $profile "limitations" (concat $profile.limitations (list $endpoint $access)) }}
 {{- end }}
-{{- range $field := list "path" "proxyPath" "providers" "credentialHeader" }}{{ $_ := unset $profile $field }}{{ end }}
 {{- $_ := set $profile "id" $id }}
 {{- $profiles = append $profiles $profile }}
 {{- end }}

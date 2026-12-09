@@ -6,6 +6,8 @@
 {{- $innerExpression := include "infra-agentgateway.destinationPolicyExpression" $binding }}
 {{- if gt (len $innerExpression) 16384 }}{{ fail "v6 destination_policy exceeds native metadata limit" }}{{ end }}
 {{- range $entry := $entries }}
+{{- $authorization := include "infra-agentgateway.routeAuthorization" (dict "root" $ "binding" $binding "entry" $entry) }}
+{{- if gt (len $authorization) 16384 }}{{ fail "model route authorization exceeds native 16384-character expression limit" }}{{ end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -45,7 +47,7 @@ spec:
       policy:
         matchExpressions:
           - >-
-            {{- include "infra-agentgateway.routeAuthorization" (dict "root" $ "binding" $binding "entry" $entry) | nindent 12 }}
+            {{- $authorization | nindent 12 }}
     # Disable retries explicitly, including inherited Gateway retry settings.
     # Accounting currently observes one upstream attempt.
     retry:
@@ -152,10 +154,10 @@ spec:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ai-{{ $binding.id }}-{{ $entry.name }}, sectionName: models}
     {{- end }}
   visibility: Internal
-  {{- $includedCodex := and (eq ($binding.billingMode | default "") "included") (has "openai-codex-responses-v1" $binding.profiles) (eq $source "override") }}
-  provider: {{ ternary "Custom" $binding.provider $includedCodex }}
+  {{- $included := and (eq ($binding.billingMode | default "") "included") (eq $source "override") }}
+  provider: {{ ternary "Custom" $binding.provider $included }}
   baseURL: {{ $model.upstreamURL | default $binding.upstreamURL | quote }}
-  {{- if $includedCodex }}
+  {{- if $included }}
   custom:
     providerOverride: codex
     formats: [{type: Responses}]

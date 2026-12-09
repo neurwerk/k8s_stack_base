@@ -124,7 +124,6 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- if not (or $binding.api $binding.inspect) }}{{ fail "a binding needs an API or inspection entry" }}{{ end -}}
 {{- if and $binding.api (not $.Values.externalGateway.enabled) }}{{ fail "API bindings require externalGateway.enabled for their advertised HTTPS URLs" }}{{ end -}}
-{{- if not (has $binding.provider (list "OpenAI" "Openrouter" "Deepseek" "Anthropic" "Gemini" "Custom")) }}{{ fail "binding provider has no admitted native path mapping" }}{{ end -}}
 {{- if and (eq $binding.provider "Custom") (not $binding.local) }}{{ fail "Custom bindings are reserved for explicit credential-free self-hosted models" }}{{ end -}}
 {{- if and $binding.local (ne $binding.group "self-hosted-api-providers") }}{{ fail "credential-free providers require the self-hosted group" }}{{ end -}}
 {{- if and (eq $binding.provider "Gemini") $binding.api }}{{ fail "Gemini API mounts require separate /bindings/<id>/v1beta acceptance; use api:false with inspected native Google paths" }}{{ end -}}
@@ -157,15 +156,15 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if and (hasKey $binding "credentialHeader") (ne $binding.credentialHeader $header) }}{{ fail (printf "binding %s profiles require different provider credential headers" $id) }}{{ end -}}
 {{- $_ := set $binding "credentialHeader" $header -}}
 {{- end -}}
-{{- if hasKey $binding "billingMode" -}}
-{{- if or (ne (toJson $binding.billingMode) `"included"`) (not (has "openai-codex-responses-v1" $binding.profiles)) }}{{ fail "binding billingMode accepts only included on a Codex binding" }}{{ end -}}
-{{- end -}}
 {{- if has "openai-codex-responses-v1" $binding.profiles -}}
 {{- if ne $binding.group "external-subscription-providers" }}{{ fail "Codex requires external-subscription-providers" }}{{ end -}}
 {{- if or (ne (len $binding.profiles) 1) (ne (toJson $sources) `["override"]`) }}{{ fail "Codex bindings require only openai-codex-responses-v1 and credentialSources: [override]" }}{{ end -}}
 {{- if ne $url "https://chatgpt.com/backend-api/codex" }}{{ fail "Codex bindings require upstreamURL: https://chatgpt.com/backend-api/codex" }}{{ end -}}
 {{- end -}}
 {{- if and (eq $binding.group "external-subscription-providers") (not (has "openai-codex-responses-v1" $binding.profiles)) }}{{ fail "subscription providers require an admitted subscription profile" }}{{ end -}}
+{{- if hasKey $binding "billingMode" -}}
+{{- if or (ne (toJson $binding.billingMode) `"included"`) (ne $binding.group "external-subscription-providers") }}{{ fail "binding billingMode accepts only included on an admitted subscription binding" }}{{ end -}}
+{{- end -}}
 {{- $selectedModels := $binding.models | default list -}}
 {{- $aggregateChat := and $selfHosted.enabled (eq $binding.id $selfHosted.chatBindingId) -}}
 {{- range $id := $binding.catalogModels | default list -}}
@@ -262,6 +261,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- $_ := set $binding "prefix" $prefix -}}
 {{- $operations := list -}}
+{{- $apiMatches := dict -}}
+{{- $inspectedMatches := dict -}}
 {{- range $profileId := $binding.profiles -}}
 {{- $profile := get $profiles $profileId -}}
 {{- range $operation := $profile.operations -}}
@@ -273,10 +274,25 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- else -}}
 {{- $paths = list $profile.path -}}
 {{- end -}}
-{{- $operations = append $operations (dict "profile" $profileId "id" $operation.id "paths" $paths "proxyPaths" (ternary (list ($profile.proxyPath | default "")) $paths (hasKey $profile "proxyPath"))) -}}
+{{- $proxyPaths := ternary (list ($profile.proxyPath | default "")) $paths (hasKey $profile "proxyPath") -}}
+{{/* Model routes match POST. API prefixes are disjoint; inspection matches the native path. */}}
+{{- if $binding.api -}}
+{{- range $path := $paths -}}
+{{- if hasKey $apiMatches $path }}{{ fail (printf "binding %s has overlapping API POST matches on %s" $id $path) }}{{ end -}}
+{{- $_ := set $apiMatches $path true -}}
+{{- end -}}
+{{- end -}}
+{{- if $binding.inspect -}}
+{{- range $path := $proxyPaths -}}
+{{- if hasKey $inspectedMatches $path }}{{ fail (printf "binding %s has overlapping inspected POST matches on %s" $id $path) }}{{ end -}}
+{{- $_ := set $inspectedMatches $path true -}}
+{{- end -}}
+{{- end -}}
+{{- $operations = append $operations (dict "profile" $profileId "id" $operation.id "paths" $paths "proxyPaths" $proxyPaths) -}}
 {{- end -}}
 {{- end -}}
 {{- $_ := set $binding "operations" $operations -}}
+{{- if gt (len $operations) 16 }}{{ fail "model operations exceed 16 native conditional branches" }}{{ end -}}
 {{- if has "global" $sources -}}
 {{- $_ := set $binding "configuredCredentialSources" $sources -}}
 {{- $credential := include "infra-agentgateway.globalCredential" (dict "root" $ "name" $binding.authSecret) | fromJson -}}
