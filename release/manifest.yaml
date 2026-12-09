@@ -590,7 +590,7 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.5.4
+      version: 2.5.5
       appVersion: 0.30.0
     - path: charts/studio/shared
       name: studio-shared

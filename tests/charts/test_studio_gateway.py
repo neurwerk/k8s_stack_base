@@ -6,6 +6,20 @@ from helm import render, resource
 
 
 class StudioGatewayTests(unittest.TestCase):
+    def test_only_api_trusts_the_enabled_connector_hostname(self):
+        hostname = "connector.example.test"
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                values = {
+                    "aiGateway": {"copilotProxy": {"enabled": enabled, "hostname": hostname}},
+                    "frontendStudio": {"api": {"gateway": {"enabled": True}}},
+                }
+                rendered = render("studio/api", values, namespace="frontend-studio")
+                pod = resource(rendered, "Deployment", "frontend-studio-api-deployment")["spec"]["template"]["spec"]
+                settings = [(c["name"], e["value"]) for c in pod["containers"] + pod.get("initContainers", [])
+                            for e in c.get("env", []) if e["name"] == "STUDIO_COPILOT_PROXY_HOSTNAME"]
+                self.assertEqual(settings, [("catalog-test-api", hostname)] if enabled else [])
+
     def test_public_projection_and_exact_replica_readiness(self):
         digest = "a" * 64
         values = {"frontendStudio": {"api": {"gateway": {
@@ -47,6 +61,7 @@ class StudioGatewayTests(unittest.TestCase):
         pod = resource(rendered, "Deployment", "frontend-studio-api-deployment")["spec"]["template"]["spec"]
         self.assertFalse(any(v["name"].startswith("gateway-") for v in pod["volumes"]))
         self.assertNotIn("STUDIO_GATEWAY_", rendered.stdout)
+        self.assertNotIn("STUDIO_COPILOT_PROXY_HOSTNAME", rendered.stdout)
         self.assertNotIn("agentgateway-inspection-trust", rendered.stdout)
 
     def test_invalid_trust_rollout_inputs_fail_before_reconciliation(self):
