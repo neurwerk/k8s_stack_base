@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import jsonschema
 import yaml
 
 from helm import ROOT, documents, render, resource
@@ -36,6 +37,48 @@ def configuration(client="example-addon"):
 
 
 class AddonOidcTests(unittest.TestCase):
+    def test_native_callback_schema_requires_explicit_public_redirect(self):
+        chart = ROOT / "charts" / CHART
+        validator = jsonschema.Draft7Validator(json.loads((chart / "values.schema.json").read_text()))
+        defaults = yaml.safe_load((chart / "values.yaml").read_text())
+        callback = "http://127.0.0.1/callback"
+        for section in ("authentication", "clientApproval"):
+            values = copy.deepcopy(defaults)
+            client = values[section]
+            client["redirectUris"] = [callback]
+            self.assertFalse(validator.is_valid(values))
+            del client["clientType"]
+            self.assertFalse(validator.is_valid(values))
+            client["clientType"] = "public"
+            self.assertTrue(validator.is_valid(values))
+            for field, url in (
+                ("webOrigins", "http://127.0.0.1"), ("postLogoutRedirectUris", callback),
+                ("redirectUris", "http://localhost/callback"),
+                ("redirectUris", "http://127.0.0.1:8080/callback"),
+                ("redirectUris", callback + "/"),
+            ):
+                with self.subTest(section=section, field=field, url=url):
+                    self.assertFalse(validator.is_valid({**values, section: {**client, field: [url]}}))
+
+    def test_native_callback_job_requires_approval_and_capable_tooling(self):
+        values = configuration()
+        callback = "http://127.0.0.1/callback"
+        for section in ("authentication", "clientApproval"):
+            values[section].update(clientType="public", redirectUris=[callback])
+        values["authKeycloak"] = {"realm": "example", "adminUser": "setup-admin"}
+        def render_version(version, check=True):
+            values["k8sTools"] = {"image": TEST_ONLY_UNPUBLISHED_IMAGE.replace("0.11.1", version)}
+            return render(CHART, values, namespace="auth-keycloak", value_files=(), check=check)
+
+        self.assertIn("mandatory PKCE S256", render_version("0.19.9", check=False).stderr)
+        self.assertIn("native loopback redirects require tooling", render_version("0.22.2", check=False).stderr)
+        job = resource(render_version("0.22.3"), "Job")
+        env = {e["name"]: e.get("value") for e in job["spec"]["template"]["spec"]["containers"][0]["env"]}
+        for field in ("KC_REDIRECT_URIS", "KC_APPROVED_REDIRECT_URIS"):
+            self.assertEqual(json.loads(env[field]), [callback])
+        values["clientApproval"]["redirectUris"] = ["https://example.com/callback"]
+        self.assertIn("require exact client approval", render_version("0.22.3", check=False).stderr)
+
     def derived_configuration(self):
         values = configuration()
         values.update(

@@ -30,9 +30,11 @@
 {{- range $field := list "redirectUris" "webOrigins" "postLogoutRedirectUris" -}}
 {{- $urls := concat (index $a $field | default list) (index $approval $field | default list) -}}
 {{- range $url := $urls -}}
+{{- if not (and (eq $field "redirectUris") (eq $a.clientType "public") (eq $url "http://127.0.0.1/callback")) -}}
 {{- $parsed := urlParse $url -}}
 {{- if or (ne $parsed.scheme "https") (empty $parsed.host) (not (empty $parsed.userinfo)) (not (empty $parsed.fragment)) (regexMatch "[[:space:]*\\\\]" $url) }}{{ fail "authentication requires exact HTTPS URLs" }}{{ end -}}
 {{- if and (eq $field "webOrigins") (or (not (empty $parsed.path)) (not (empty $parsed.query))) }}{{ fail "webOrigins must not contain a path or query" }}{{ end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- if has (first (splitList "." $a.roleClaim)) (list "sub" "aud" "azp" "iss" "exp" "iat" "nbf" "resource_access") }}{{ fail "reserved authentication roleClaim" }}{{ end -}}
@@ -50,6 +52,7 @@
 {{- $version := index (splitList "@" (trimPrefix "ghcr.io/neurwerk/k8s-stack-tooling:" $image)) 0 -}}
 {{- if not (semverCompare ">=0.11.1" $version) }}{{ fail "addon-oidc requires tooling >=0.11.1" }}{{ end -}}
 {{- if and (eq (.Values.authentication.clientType | default "confidential") "public") (not (semverCompare ">=0.20.0" $version)) }}{{ fail "public authentication requires tooling >=0.20.0 with mandatory PKCE S256" }}{{ end -}}
+{{- if and (has "http://127.0.0.1/callback" (concat .Values.authentication.redirectUris .Values.clientApproval.redirectUris)) (not (semverCompare ">=0.22.3" $version)) }}{{ fail "native loopback redirects require tooling >=0.22.3" }}{{ end -}}
 {{- if and (hasKey .Values.authentication "postLogoutRedirectUris") (not (semverCompare ">=0.13.6" $version)) }}{{ fail "explicit postLogoutRedirectUris require tooling >=0.13.6" }}{{ end -}}
 {{- end -}}
 
