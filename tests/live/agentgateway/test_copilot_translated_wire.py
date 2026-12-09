@@ -127,13 +127,18 @@ async def check_accounting(admin, log):
                 break
             await asyncio.sleep(.05)
         row, = rows
-        assert (row.requests, row.total_tokens, row.tokens_known, row.cost_known) == (1, 5, 1, 0)
+        assert (row.requests, row.total_tokens, row.tokens_known) == (1, 5, 1)
         assert (row.dimensions.principal_id, row.dimensions.destination_id, row.dimensions.model) == (
             "test-user", DESTINATION, MODEL)
         assert not await source.collect(*window, {"agentgateway.user": "wrong-user"})
         response = await reader.post(endpoint + "/api/logs/search", json={"limit": 10, "includeAttributes": True})
         records = response.json()["logs"]
-        assert len(records) == 1
+        record, = records
+        usage = record["usage"]
+        assert (usage["inputTokens"], usage["outputTokens"], usage["totalTokens"]) == (3, 2, 5)
+        cost_known = record["attributes"]["fixture.has_cost_rates"] and record["cost"] is not None
+        assert record["attributes"]["neurwerk.cost_known"] is cost_known
+        assert row.cost_known == int(cost_known)
         captured = json.dumps(records) + log.read_text()
         assert not any(v in captured for v in (PROVIDER_TOKEN, PROXY_KEY, TEXT, REVERSIBLE_TOKEN, "/chat/completions"))
 
@@ -244,6 +249,8 @@ async def test_translated_chat(tmp_path, engine_reply):
         raw["config"].update(adminAddr=f"127.0.0.1:{admin}", statsAddr="off", readinessAddr="off",
                              xdsAddress="http://" + listener.read_text())
         raw["config"]["logging"]["database"]["url"] = db
+        # Native log search exposes cost and usage but not the presence of the native rate table.
+        raw["frontendPolicies"]["accessLog"]["database"]["add"]["fixture.has_cost_rates"] = "has(llm.costRates)"
         raw["frontendPolicies"]["networkAuthorization"]["rules"][0] = (
             raw["frontendPolicies"]["networkAuthorization"]["rules"][0].replace("100.64.0.9/32", "127.0.0.2/32")
         )

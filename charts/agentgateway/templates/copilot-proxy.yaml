@@ -70,10 +70,7 @@ spec:
         database:
           llm: metadata
           add:
-            {{- $fields := include "infra-agentgateway.aiTelemetry" . | fromYaml }}
-            {{/* A public token rate is not evidence of this caller's subscription charge. */}}
-            {{- $_ := set $fields "neurwerk.cost_known" "false" }}
-            {{- $fields | toYaml | nindent 12 }}
+            {{- include "infra-agentgateway.aiTelemetry" . | nindent 12 }}
       networkAuthorization:
         rules:
           - >-

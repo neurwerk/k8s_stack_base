@@ -25,5 +25,4 @@ external-subscription-providers:
       api: {enabled: false}
       inspected: {enabled: false}
     credentialSources: [override]
-    billingMode: included
     models: [{name: remote/github/copilot/gpt-5-mini, upstreamModel: gpt-5-mini}]
