@@ -46,6 +46,46 @@ def catalog(result):
 class GroupedGatewayTests(unittest.TestCase):
     evaluate = inspection.ApprovedOidcTests.evaluate
 
+    def test_profile_matches_on_enabled_entries_and_public_operation_fields(self):
+        values = capacity_values(1)
+        binding = values["external-api-providers"][0]
+        chat, responses = "openai-chat-completions-v1", "openai-responses-v1"
+        binding["profiles"] = [chat, responses]
+        evidence = {"evidence_ref": "qualification-12", "verified_at": "2026-12-09T10:00:00Z"}
+        with tempfile.TemporaryDirectory() as temp:
+            chart = Path(temp) / "agentgateway"
+            shutil.copytree(ROOT / "charts" / "agentgateway", chart)
+            path = chart / "catalog/ai-profiles.yaml"
+            profiles = yaml.safe_load(path.read_text())
+            profiles[responses]["internal"] = True
+            profiles[responses]["operations"][0].update(evidence, internal=True)
+            for field, api, inspected, error in [
+                ("proxyPath", True, False, None),
+                ("proxyPath", True, True, "overlapping inspected POST matches"),
+                ("path", False, True, None),
+                ("path", True, True, "overlapping API POST matches"),
+            ]:
+                with self.subTest(field=field, api=api, inspected=inspected):
+                    profile = profiles[responses]
+                    profile.update(path="/v1/responses", proxyPath="/native/responses")
+                    profile[field] = profiles[chat]["path"]
+                    path.write_text(yaml.safe_dump(profiles))
+                    values["aiGateway"]["proxy"]["enabled"] = inspected
+                    binding["routes"]["api"]["enabled"] = api
+                    binding["routes"]["inspected"]["enabled"] = inspected
+                    result = render(chart, values, check=False)
+                    if error:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(error, result.stderr)
+                        continue
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    public = {row["id"]: row for row in catalog(result)["profiles"]}
+                    self.assertNotIn("internal", public[responses])
+                    operation, = public[responses]["operations"]
+                    self.assertNotIn("internal", operation)
+                    self.assertEqual({key: operation[key] for key in evidence}, evidence)
+                    self.assertTrue(evidence.keys().isdisjoint(public[chat]["operations"][0]))
+
     def test_incompatible_profile_credential_headers_rejected_in_either_order(self):
         values = capacity_values(1)
         binding = values["external-api-providers"][0]

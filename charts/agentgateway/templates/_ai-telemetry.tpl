@@ -23,7 +23,7 @@
 {{- $includedBindings := list -}}
 {{- if .Values.aiGateway.enabled -}}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray -}}
-{{- if and (eq ($binding.billingMode | default "") "included") (has "openai-codex-responses-v1" $binding.profiles) -}}
+{{- if eq ($binding.billingMode | default "") "included" -}}
 {{- $includedBindings = append $includedBindings $binding.id -}}
 {{- end -}}
 {{- end -}}
