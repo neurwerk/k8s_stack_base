@@ -143,9 +143,11 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $url := $binding.upstreamURL | default "" -}}
 {{- $parsed := include "infra-agentgateway.validateBindingUpstream" (dict "url" $url "local" $binding.local "field" "binding") | fromJson -}}
 {{- $host := first (splitList ":" $parsed.host) -}}
+{{- $suggestion := and $copilot (has $host (list "copilot-proxy.githubusercontent.com" "proxy.business.githubcopilot.com" "proxy.individual.githubcopilot.com")) -}}
 {{- if $copilot -}}
 {{- if not (and (has $host $cfg.copilotProxy.inferenceHosts) (eq $url (printf "https://%s" $host))) }}{{ fail "Copilot requires the exact HTTPS origin of a selected inference host" }}{{ end -}}
-{{- if and (eq $host "copilot-proxy.githubusercontent.com") (ne (toJson $binding.profiles) `["github-copilot-inline-v1"]`) }}{{ fail "the Copilot completions proxy only supports the inline profile" }}{{ end -}}
+{{- if and $suggestion (has "github-copilot-responses-v1" $binding.profiles) }}{{ fail "Copilot suggestion hosts support only inline and NES" }}{{ end -}}
+{{- if and (not $suggestion) (has "github-copilot-inline-v1" $binding.profiles) }}{{ fail "native Copilot inline completions require a suggestion host" }}{{ end -}}
 {{- end -}}
 {{- if and (not $binding.local) (ne $parsed.scheme "https") }}{{ fail "provider credentials require verified upstream HTTPS" }}{{ end -}}
 {{- $authority := $parsed.host -}}
@@ -206,6 +208,11 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if hasKey $destinations $name }}{{ fail "each canonical model must belong to exactly one provider/upstream binding" }}{{ end -}}
 {{- $_ := set $destinations $name true -}}
 {{- $normalized := mergeOverwrite (dict "piiEnabled" true "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
+{{- if $suggestion -}}
+{{- $profile := ternary "github-copilot-chat-v1" "github-copilot-inline-v1" (eq $upstream "copilot-nes-oct") -}}
+{{- if not (has $profile $binding.profiles) }}{{ fail "suggestion model has no matching enabled profile: copilot-nes-oct needs chat; completion engines need inline" }}{{ end -}}
+{{- $_ := set $normalized "profiles" (list $profile) -}}
+{{- else if and $copilot (eq $upstream "copilot-nes-oct") }}{{ fail "the native NES model requires a Copilot suggestion host" }}{{ end -}}
 {{- if and $copilot (or (not $normalized.piiEnabled) $normalized.contentTracingEnabled (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot requires PII inspection, disabled content tracing, and an exact native model/engine ID" }}{{ end -}}
 {{- $streamFix := $binding.normalizeStreamCreated -}}
 {{- if hasKey $model "normalizeStreamCreated" -}}
@@ -274,16 +281,39 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $profile := get $profiles $profileId -}}
 {{- range $operation := $profile.operations -}}
 {{- $paths := list -}}
+{{- $scope := dict -}}
+{{- $profileModels := $models -}}
+{{- if $suggestion -}}
+{{/* One origin has two disjoint model grants. Give extProc only the models for this operation. */}}
+{{- $profileModels = list -}}
+{{- $bindings := dict -}}{{- $attachments := dict -}}
+{{- range $model := $models -}}
+{{- if has $profileId $model.profiles -}}
+{{- $profileModels = append $profileModels $model -}}
+{{- $_ := set $bindings $model.name (get $modelBindings $model.name) -}}
+{{- range $field, $map := $attachment -}}
+{{- if hasKey $map $model.name -}}
+{{- if not (hasKey $attachments $field) }}{{ $_ := set $attachments $field (dict) }}{{ end -}}
+{{- $_ := set (get $attachments $field) $model.name (get $map $model.name) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if empty $profileModels }}{{ fail "each enabled suggestion profile needs a matching native engine or NES model" }}{{ end -}}
+{{- $scope = dict "models" $profileModels "modelBindings" $bindings "attachmentPolicy" $attachments -}}
+{{- end -}}
 {{- if eq $profileId "google-generate-content-v1" -}}
 {{- range $alias := keys $aliases | sortAlpha -}}
 {{- $paths = append $paths (printf "/v1beta/models/%s:%s" $alias $operation.id) -}}
 {{- end -}}
 {{- else if eq $profileId "github-copilot-inline-v1" -}}
-{{- range $model := $models }}{{ $paths = append $paths (printf "/v1/engines/%s/completions" $model.upstreamModel) }}{{ end -}}
+{{- range $model := $profileModels }}{{ $paths = append $paths (printf "/v1/engines/%s/completions" $model.upstreamModel) }}{{ end -}}
 {{- else -}}
 {{- $paths = list $profile.path -}}
 {{- end -}}
-{{- $operations = append $operations (dict "profile" $profileId "id" $operation.id "paths" $paths "proxyPaths" (ternary (list ($profile.proxyPath | default "")) $paths (hasKey $profile "proxyPath"))) -}}
+{{- $op := dict "profile" $profileId "id" $operation.id "paths" $paths "proxyPaths" (ternary (list ($profile.proxyPath | default "")) $paths (hasKey $profile "proxyPath")) -}}
+{{- if $scope }}{{ $_ := set $op "modelScope" $scope }}{{ end -}}
+{{- $operations = append $operations $op -}}
 {{- end -}}
 {{- end -}}
 {{- $_ := set $binding "operations" $operations -}}

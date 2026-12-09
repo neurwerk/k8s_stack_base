@@ -68,7 +68,7 @@
 {{- if eq $source "global" }}{{ $permissions = list (printf "provider:%s:global-use" $binding.providerId) }}{{ end }}
 {{- $modes = append $modes (dict "source" $source "required_permissions" $permissions) }}
 {{- end }}
-{{- $profileIds := $binding.profiles }}
+{{- $profileIds := $model.profiles | default $binding.profiles }}
 {{- if or $binding.discovery $binding.aggregateChat }}{{ $profileIds = append $profileIds "openai-model-discovery-v1" }}{{ end }}
 {{- $modelEndpoints := list }}
 {{- range $route := $routes }}{{ if has $route.provider_credential_source $model.credentialSources }}{{ $modelEndpoints = append $modelEndpoints $route.id }}{{ end }}{{ end }}

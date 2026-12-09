@@ -96,7 +96,8 @@ aiGateway:
   copilotProxy:
     enabled: false
     hostname: ""
-    # Bind TCP 3128 only on this private node interface. No shared ingress.
+    # Pin to this kubernetes.io/hostname and bind TCP 3128 on its tailnet IPv4 address.
+    nodeName: ""
     hostIP: ""
     allowedSourceCIDRs: []
     # Select exact native model-service hosts; the GitHub token service is fixed.

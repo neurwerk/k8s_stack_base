@@ -3,13 +3,13 @@
 {{- end }}
 {{- if .Values.aiGateway.copilotProxy.enabled }}
 {{- range $host := prepend .Values.aiGateway.copilotProxy.inferenceHosts "api.github.com" }}
-{{- if eq $host "copilot-proxy.githubusercontent.com" }}{{ continue }}{{ end }}
+{{- if not (has $host (list "api.github.com" "api.githubcopilot.com" "api.business.githubcopilot.com" "api.individual.githubcopilot.com")) }}{{ continue }}{{ end }}
 {{- $section := replace "." "-" $host }}
 {{- $name := printf "copilot-read-%s" $section }}
 {{- $paths := ternary (list "/copilot_internal/v2/token" "/copilot_internal/user") (list "/models") (eq $host "api.github.com") }}
 {{- $admission := dict "root" $ "entry" (dict "mode" "forward_proxy") "binding" (dict "id" "copilot-forward-proxy") }}
-{{- $strip := list "vscode-sessionid" "vscode-machineid" "editor-device-id" "x-vscode-user-agent-library-version" "x-agent-task-id" "x-interaction-id" "x-interaction-type" "x-initiator" "openai-intent" "sec-fetch-mode" "accept-language" }}
-{{- $accepted := concat $strip (list "host" "authorization" "accept" "accept-encoding" "connection" "content-length" "content-type" "user-agent" "x-github-api-version" "editor-version" "editor-plugin-version" "copilot-integration-id" "x-request-id") }}
+{{- $strip := list "vscode-sessionid" "vscode-machineid" "editor-device-id" "x-vscode-user-agent-library-version" "x-agent-task-id" "x-interaction-id" "x-interaction-type" "x-initiator" "openai-intent" "sec-fetch-mode" "accept-language" "accept-encoding" "connection" "content-type" "content-length" "x-request-id" }}
+{{- $accepted := concat $strip (list "host" "authorization" "accept" "user-agent" "x-github-api-version" "editor-version" "editor-plugin-version" "copilot-integration-id") }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -44,6 +44,10 @@ spec:
             request.method == "GET" && request.pathAndQuery in {{ $paths | toJson }} &&
             size(request.body) == 0 && !("transfer-encoding" in request.headers) &&
             (!("content-length" in request.headers) || request.headers["content-length"] == "0") &&
+            (!("editor-version" in request.headers) || request.headers["editor-version"].matches("^vscode(-insiders)?/[0-9]{1,10}([.][0-9]{1,10}){1,3}(-(insider|pre|rc)([.][0-9]{1,10})?)?$")) &&
+            (!("editor-plugin-version" in request.headers) || request.headers["editor-plugin-version"].matches("^copilot(-chat)?/[0-9]{1,10}([.][0-9]{1,10}){1,3}(-(insider|pre|rc)([.][0-9]{1,10})?)?$")) &&
+            (!("copilot-integration-id" in request.headers) || request.headers["copilot-integration-id"] == "vscode-chat") &&
+            (!("x-github-api-version" in request.headers) || request.headers["x-github-api-version"] in ["2022-11-28","2025-05-01","2025-10-01"]) &&
             request.headers.raw().all(h, h in {{ $accepted | toJson }} &&
             size(request.headers.raw()[h]) == 1 && (h == "authorization" || size(request.headers[h]) <= 512))
     retry: {attempts: 1, precondition: 'false', codes: []}
@@ -60,6 +64,10 @@ spec:
     transformation:
       request:
         remove: {{ $strip | toJson }}
+        set:
+          - {name: host, value: {{ $host | toJson | squote }}}
+          - {name: accept, value: '"application/json"'}
+          - {name: user-agent, value: '"Neurwerk-Copilot-Proxy"'}
     authorization:
       action: Allow
       policy:

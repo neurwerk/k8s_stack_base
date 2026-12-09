@@ -45,7 +45,7 @@ def listener_policies(rendered, host, bridge):
 
 class CopilotProxyTest(unittest.TestCase):
     def test_scoped_host_port_and_trusted_catalog_origin(self):
-        private = {"enabled": True, "hostname": "private.example.test", "hostIP": "100.64.0.8",
+        private = {"enabled": True, "hostname": "private.example.test", "nodeName": "fixture-node", "hostIP": "100.64.0.8",
                    "allowedSourceCIDRs": ["100.64.0.9/32"], "inferenceHosts": ["api.githubcopilot.com"]}
         values = {"aiGateway": {"proxy": {"signerSecretName": "test-signer"}, "copilotProxy": private}}
         self.assertFalse(any(d["metadata"]["name"] == "copilot-forward-proxy" for d in documents(render("agentgateway"))))
@@ -53,6 +53,7 @@ class CopilotProxyTest(unittest.TestCase):
         params = resource(rendered, "AgentgatewayParameters", "copilot-forward-proxy")["spec"]
         self.assertEqual(params["service"]["spec"]["type"], "ClusterIP")
         pod = params["deployment"]["spec"]["template"]["spec"]
+        self.assertEqual(pod["nodeSelector"], {"kubernetes.io/hostname": "fixture-node"})
         self.assertFalse(pod.get("hostNetwork"))
         self.assertEqual(pod["containers"][0]["ports"], [{
             "name": "listener-3128", "protocol": "TCP", "containerPort": 3128, "hostPort": 3128, "hostIP": private["hostIP"],
@@ -63,7 +64,9 @@ class CopilotProxyTest(unittest.TestCase):
                  for route in entry["routes"] if route["id"] == "copilot-forward-proxy"]
         self.assertEqual(routes, [("external-subscription-providers", "http://private.example.test:3128")])
         self.assertEqual(env_value(render("studio/api", values), "STUDIO_COPILOT_PROXY_HOSTNAME"), private["hostname"])
-        for field, invalid in [("hostIP", "0.0.0.0"), ("allowedSourceCIDRs", ["100.64.0.0/10"]),
+        for field, invalid in [("hostIP", "0.0.0.0"), ("hostIP", "192.168.1.1"), ("nodeName", ""),
+                               ("nodeName", "bad/node"), ("allowedSourceCIDRs", ["10.0.0.1/32"]),
+                               ("allowedSourceCIDRs", ["100.64.0.0/10"]), ("allowedSourceCIDRs", ["100.64.0.8/32"]),
                                ("hostname", "127.0.0.1"), ("hostname", "localhost.example.test")]:
             with self.subTest(field=field):
                 rejected = {"aiGateway": {**values["aiGateway"], "copilotProxy": {**private, field: invalid}}}
@@ -76,11 +79,12 @@ class CopilotProxyTest(unittest.TestCase):
         self.assertEqual(hashlib.sha256(binary.read_bytes()).hexdigest(), SHA256)
         hostname = "api.githubcopilot.com"
         values = {"aiGateway": {"proxy": {"signerSecretName": "test-signer"}, "copilotProxy": {
-            "enabled": True, "hostname": "private.example.test", "hostIP": "100.64.0.8",
+            "enabled": True, "hostname": "private.example.test", "nodeName": "fixture-node", "hostIP": "100.64.0.8",
             "allowedSourceCIDRs": ["100.64.0.9/32"], "inferenceHosts": [hostname],
         }}}
         rendered = render("agentgateway", values)
-        config = resource(rendered, "AgentgatewayParameters", "copilot-forward-proxy")["spec"]["rawConfig"]
+        params = resource(rendered, "AgentgatewayParameters", "copilot-forward-proxy")["spec"]
+        config = params["rawConfig"]
         gateway = resource(rendered, "Gateway", "copilot-forward-proxy")
         self.assertEqual({l.get("hostname") for l in gateway["spec"]["listeners"]}, {None, hostname, "api.github.com"})
         self.assertEqual(gateway["metadata"]["annotations"]["agentgateway.dev/internal-ports"], "443,3129")
@@ -102,8 +106,7 @@ class CopilotProxyTest(unittest.TestCase):
                     self.send_header(HEADER, json.dumps(test_identity))
                     self.send_header("x-request-id", "test-request")
                 else:
-                    calls.append((self.path, self.headers.get("authorization"),
-                                  self.headers.get("proxy-authorization"), self.headers.get("x-agent-task-id")))
+                    calls.append((self.path, [(k.lower(), v) for k, v in self.headers.items()]))
                     self.send_response(200)
                 self.send_header("content-length", "0")
                 self.end_headers()
@@ -151,21 +154,22 @@ class CopilotProxyTest(unittest.TestCase):
                 log = Path(directory) / "log"
                 with log.open("w") as stream:
                     proc = subprocess.Popen([binary, "-f", path], stdout=stream, stderr=stream,
-                                            env={"HOME": directory, "PATH": os.defpath})
+                                            env={"HOME": directory, "PATH": os.defpath, "RUST_LOG": params["logging"]["level"]})
                     try:
                         for _ in range(100):
-                            self.assertIsNone(proc.poll(), log.read_text())
+                            self.assertIsNone(proc.poll(), "gateway stopped")
                             try:
                                 with socket.create_connection(("127.0.0.1", ingress), timeout=0.1):
                                     break
                             except OSError:
                                 time.sleep(0.05)
                         for host, route, credential, status in [
-                            (hostname, "/models", "Bearer tid=test;exp=1:sig", 200),
+                            (hostname, "/models", "Bearer tid=upstream-marker;exp=1:sig", 200),
                             ("api.github.com", "/copilot_internal/v2/token", "token test", 200),
                             ("api.github.com", "/copilot_internal/user", "token test", 200),
                             (hostname, "/models/session/intent", "Bearer test", 403),
-                            (hostname, "/models?prompt=test", "Bearer test", 403),
+                            (hostname, "/models?prompt=query-marker", "Bearer denied-marker", 403),
+                            (hostname, "/path-marker", "Bearer denied-marker", 403),
                             (hostname, "/agents/github-code-review", "Bearer test", 403),
                             (hostname, "/v1/models", "Bearer test", 403),
                             ("api.github.com", "/copilot_internal/user", "Bearer wrong", 403),
@@ -175,15 +179,39 @@ class CopilotProxyTest(unittest.TestCase):
                                 conn = http.client.HTTPSConnection("127.0.0.1", ingress, timeout=3, context=tls, source_address=("127.0.0.2", 0))
                                 conn.set_tunnel(host, 443, headers={"Proxy-Authorization": "Basic dGVzdDp0ZXN0"})
                                 try:
-                                    conn.request("GET", route, headers={"Host": host, "Authorization": credential,
-                                                                       "X-Agent-Task-Id": "fixture",
-                                                                       "OpenAI-Intent": "model-access"})
+                                    conn.request("GET", route, headers={
+                                        "Host": host, "Authorization": credential, "X-Agent-Task-Id": "header-marker",
+                                        "Accept": "header-marker", "User-Agent": "header-marker", "OpenAI-Intent": "model-access",
+                                        "Editor-Version": "vscode/1.123.4", "Editor-Plugin-Version": "copilot-chat/1.22.3",
+                                        "X-GitHub-Api-Version": "2025-10-01", "Copilot-Integration-Id": "vscode-chat",
+                                    })
                                     response = conn.getresponse()
-                                    self.assertEqual(response.status, status, log.read_text())
+                                    self.assertEqual(response.status, status)
                                     response.read()
                                 finally:
                                     conn.close()
-                                self.assertEqual(calls, [(route, credential, None, None)] if status == 200 else [])
+                                self.assertEqual(len(calls), int(status == 200))
+                                if calls:
+                                    received_path, headers = calls[0]
+                                    self.assertEqual(received_path, route)
+                                    expected = {"host": host, "authorization": credential, "accept": "application/json",
+                                                "user-agent": "Neurwerk-Copilot-Proxy", "editor-version": "vscode/1.123.4",
+                                                "editor-plugin-version": "copilot-chat/1.22.3", "x-github-api-version": "2025-10-01",
+                                                "copilot-integration-id": "vscode-chat"}
+                                    self.assertCountEqual([k for k, _ in headers], expected.keys())
+                                    self.assertTrue(dict(headers) == expected, "unexpected upstream header value")
+                        for name in ("Editor-Version", "Editor-Plugin-Version", "X-GitHub-Api-Version",
+                                     "Copilot-Integration-Id", "X-Unknown-Context"):
+                            calls.clear()
+                            conn = http.client.HTTPSConnection("127.0.0.1", ingress, context=tls, timeout=3,
+                                                               source_address=("127.0.0.2", 0))
+                            conn.set_tunnel(hostname, headers={"Proxy-Authorization": "Basic dGVzdDp0ZXN0"})
+                            try:
+                                conn.request("GET", "/models", headers={name: "header-marker", "Authorization": "Bearer denied-marker"})
+                                self.assertEqual(conn.getresponse().status, 403, name)
+                                self.assertFalse(calls)
+                            finally:
+                                conn.close()
                         for source, proxy_key, body in [("127.0.0.3", True, None), ("127.0.0.2", False, None),
                                                         ("127.0.0.2", True, b"not a discovery request"),
                                                         ("127.0.0.2", True, iter([b"nonempty chunk"]))]:
@@ -224,6 +252,10 @@ class CopilotProxyTest(unittest.TestCase):
                     finally:
                         proc.kill()
                         proc.wait(timeout=5)
+                captured = log.read_text()
+                for marker in ("upstream-marker", "denied-marker", "query-marker", "path-marker", "header-marker",
+                               "dGVzdDp0ZXN0", "http.path", "/copilot_internal/"):
+                    self.assertFalse(marker in captured, "caller-controlled or request data appeared in gateway logs")
 
 
 if __name__ == "__main__":

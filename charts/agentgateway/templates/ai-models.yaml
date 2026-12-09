@@ -92,8 +92,8 @@ spec:
                 contract_version: '6'
                 request_context: >-
                   {{- include "infra-agentgateway.routeAdmissionContext" $context | nindent 18 }}
-                destination_policy: {{ $innerExpression | squote }}
-                model_bindings: {{ include "infra-agentgateway.modelBindingsExpression" $binding | squote }}
+                destination_policy: {{ if $operation.modelScope }}{{ include "infra-agentgateway.destinationPolicyExpression" $operation.modelScope | squote }}{{ else }}{{ $innerExpression | squote }}{{ end }}
+                model_bindings: {{ include "infra-agentgateway.modelBindingsExpression" ($operation.modelScope | default $binding) | squote }}
                 reroute_targets: {{ $binding.rerouteTargets | toJson | squote }}
             processingOptions:
               requestHeaderMode: Send
@@ -149,7 +149,7 @@ spec:
               !c.content_tracing_enabled && c.requested_model == c.resolved_model &&
               "llm:invoke" in c.permissions && ("model:" + c.destination_id + ":invoke") in c.permissions &&
               ({{- $matches := list }}
-               {{- range $model := $binding.models }}{{ $matches = append $matches (printf "(c.destination_id == %q && c.resolved_model == %q)" $model.name $model.upstreamModel) }}{{ end }}
+               {{- range $model := $binding.models }}{{ $matches = append $matches (printf "(c.destination_id == %q && c.resolved_model == %q && c.protocol_profile in %s)" $model.name $model.upstreamModel (toJson ($model.profiles | default $binding.profiles))) }}{{ end }}
                {{ join " || " $matches }}))
 {{- continue }}
 {{- end }}

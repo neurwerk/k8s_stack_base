@@ -20,7 +20,7 @@ from agentgateway_extproc.controllers.grpc_servicer import ExtProcServicer
 from agentgateway_extproc.gen import ext_proc_pb2_grpc
 from agentgateway_extproc.lib.engine.client import EngineClient
 from tests.conftest import REVERSIBLE_TOKEN, engine_reply, mock_http_session
-from helm import render, resource
+from helm import documents, render, resource
 from test_accounting import port
 from test_agentgateway_inspection import binding_values
 from test_admission import transformations
@@ -29,25 +29,33 @@ from test_streaming import HEADER, SHA256
 
 
 HOST = "api.githubcopilot.com"
+SUGGESTIONS = "copilot-proxy.githubusercontent.com"
 MODEL = "provider-chat"
 DESTINATION = "copilot/example"
-GRANT = f"model:{DESTINATION}:invoke"
-PROFILES = [f"github-copilot-{kind}-v1" for kind in ("chat", "responses", "inline")]
+NES = "copilot-nes-oct"
+ENGINE = "gpt-41-copilot"
+NES_DEST = "copilot/next-edit"
+INLINE_DEST = "copilot/inline"
+CHAT, RESPONSES, INLINE = [f"github-copilot-{kind}-v1" for kind in ("chat", "responses", "inline")]
 
 
-def content_values():
+def content_values(api_host=HOST, suggestion_host=SUGGESTIONS):
     values = binding_values()
     values["aiGateway"]["copilotProxy"] = {
-        "enabled": True, "hostname": "private.example.test", "hostIP": "100.64.0.8",
-        "allowedSourceCIDRs": ["100.64.0.9/32"], "inferenceHosts": [HOST],
+        "enabled": True, "hostname": "private.example.test", "nodeName": "fixture-node", "hostIP": "100.64.0.8",
+        "allowedSourceCIDRs": ["100.64.0.9/32"], "inferenceHosts": [api_host, suggestion_host],
     }
-    values["authKeycloak"]["agentgatewayClientRoles"].append(GRANT)
-    values["external-subscription-providers"] = [{
-        "id": "test-copilot", "enabled": True, "provider": "Copilot", "providerId": "github-copilot",
-        "upstreamURL": f"https://{HOST}", "credentialSources": ["override"],
+    values["authKeycloak"]["agentgatewayClientRoles"].extend(f"model:{d}:invoke" for d in (DESTINATION, NES_DEST, INLINE_DEST))
+    subscription = {
+        "enabled": True, "provider": "Copilot", "providerId": "github-copilot", "credentialSources": ["override"],
         "routes": {"api": {"enabled": False}, "inspected": {"enabled": False}, "copilot": {"enabled": True}},
-        "profiles": PROFILES, "models": [{"name": DESTINATION, "upstreamModel": MODEL}],
-    }]
+    }
+    values["external-subscription-providers"] = [
+        {**subscription, "id": "test-api", "upstreamURL": f"https://{api_host}", "profiles": [CHAT, RESPONSES],
+         "models": [{"name": DESTINATION, "upstreamModel": MODEL}]},
+        {**subscription, "id": "test-suggestions", "upstreamURL": f"https://{suggestion_host}", "profiles": [CHAT, INLINE],
+         "models": [{"name": NES_DEST, "upstreamModel": NES}, {"name": INLINE_DEST, "upstreamModel": ENGINE}]},
+    ]
     return values
 
 
@@ -59,22 +67,42 @@ def test_refuse_uninspected_or_traced_copilot_models(model_settings):
     assert rejection.returncode and "Copilot requires PII inspection" in rejection.stderr
 
 
-def content_route(rendered, peer, processor):
-    name = "ai-test-copilot-copilot"
+@pytest.mark.parametrize("api_host,suggestion_host", [
+    (HOST, SUGGESTIONS), ("api.business.githubcopilot.com", "proxy.business.githubcopilot.com"),
+    ("api.individual.githubcopilot.com", "proxy.individual.githubcopilot.com"),
+])
+def test_host_specific_routes_and_catalog(api_host, suggestion_host):
+    rendered = render("agentgateway", content_values(api_host, suggestion_host))
+    routes = [d["spec"] for d in documents(rendered) if d["kind"] == "HTTPRoute"
+              and d["spec"]["parentRefs"][0]["name"] == "copilot-forward-proxy"]
+    def paths(host):
+        return {(m["method"], m["path"]["value"]) for route in routes if host in route["hostnames"]
+                for rule in route["rules"] for m in rule["matches"]}
+    assert paths(suggestion_host) == {("POST", "/chat/completions"), ("POST", f"/v1/engines/{ENGINE}/completions")}
+    assert paths(api_host) == {("GET", "/models"), ("POST", "/chat/completions"), ("POST", "/responses")}
+    catalog = json.loads(resource(rendered, "ConfigMap", "agentgateway-catalog-config-map")["data"]["catalog.json"])
+    owner = next(e for e in catalog["external-subscription-providers"] if e["id"] == "test-suggestions")
+    assert {d["id"]: d["profile_ids"] for d in owner["destinations"]} == {NES_DEST: [CHAT], INLINE_DEST: [INLINE]}
+
+
+def content_route(rendered, host, binding_id, peer, processor):
+    name = f"ai-{binding_id}-copilot"
     route = resource(rendered, "HTTPRoute", name)["spec"]
-    assert route["parentRefs"] == [{"name": "copilot-forward-proxy", "sectionName": HOST.replace(".", "-")}]
+    assert route["parentRefs"] == [{"name": "copilot-forward-proxy", "sectionName": host.replace(".", "-")}]
     read = resource(rendered, "AgentgatewayPolicy", name + "-processing")["spec"]["traffic"]
     target = resource(rendered, "AgentgatewayBackend", name)["spec"]
-    assert target["static"] == {"host": HOST, "port": 443}
+    assert target["static"] == {"host": host, "port": 443}
     branches = []
     for branch in read["extProc"]["conditional"]:
         policy = branch["policy"]
         branches.append({
-            "condition": branch["condition"], "host": processor, "failureMode": "failClosed",
+            "condition": branch["condition"], "host": processor,
+            "failureMode": policy["failureMode"][0].lower() + policy["failureMode"][1:],
             "metadataContext": policy["metadataContext"],
             "processingOptions": {k: v[:1].lower() + v[1:] if isinstance(v, str) else v
                                   for k, v in policy["processingOptions"].items()},
         })
+        assert branches[-1]["failureMode"] == "failClosed"
     return {
         "matches": [{"method": m["method"], "path": {"exact": m["path"]["value"]}}
                     for m in route["rules"][0]["matches"]],
@@ -88,11 +116,17 @@ def content_route(rendered, peer, processor):
 
 
 @pytest.mark.asyncio
-async def test_real_processor_on_inner_https(engine_reply, tmp_path):
+@pytest.mark.parametrize("api_host,suggestion_host", [
+    (HOST, SUGGESTIONS), ("api.business.githubcopilot.com", "proxy.business.githubcopilot.com"),
+    ("api.individual.githubcopilot.com", "proxy.individual.githubcopilot.com"),
+])
+async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, suggestion_host):
     binary = Path(os.environ["AGENTGATEWAY_BIN"])
     assert hashlib.sha256(binary.read_bytes()).hexdigest() == SHA256
     fixtures = Path(os.environ["EXTPROC_ROOT"]) / "tests/fixtures"
-    rendered = render("agentgateway", content_values())
+    rendered = render("agentgateway", content_values(api_host, suggestion_host))
+    parameters = resource(rendered, "AgentgatewayParameters", "copilot-forward-proxy")["spec"]
+    engine_available = True
     forwarded, analyses = [], []
     credential = "Bearer tid=fixture;exp=1:signature"
     allowed_key = "Basic Zml4dHVyZTphbGxvdw=="
@@ -100,6 +134,8 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path):
     private = "Jane Doe"
 
     def analyze(request):
+        if not engine_available:
+            return httpx.Response(503)
         wire = json.loads(request.content)
         analyses.append(wire["destination_model"])
         segments = wire["segments"]
@@ -125,7 +161,9 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path):
                 self.send_header(HEADER, json.dumps({
                     "contract_version": 1, "principal_id": "test-user", "credential_kind": "personal",
                     "credential_id": "test-id", "account_email": None,
-                    "permissions": ["llm:invoke"] + ([GRANT] if key == allowed_key else []),
+                    "permissions": ["llm:invoke"] + [f"model:{d}:invoke" for d in (
+                        (DESTINATION, INLINE_DEST, NES_DEST) if key == allowed_key else (INLINE_DEST,)
+                    )],
                 }))
                 self.end_headers()
                 return
@@ -133,6 +171,12 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path):
             forwarded.append((self.path, dict((k.lower(), v) for k, v in self.headers.items()), data))
             if self.path.startswith("/v1/engines"):
                 event = {"choices": [{"index": 0, "text": REVERSIBLE_TOKEN, "finish_reason": "stop"}]}
+                response = b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"
+                mime = "text/event-stream"
+            elif json.loads(data)["model"] == NES:
+                event = {"id": "test", "object": "chat.completion.chunk", "created": 1, "model": NES,
+                         "choices": [{"index": 0, "delta": {"role": "assistant", "content": REVERSIBLE_TOKEN},
+                                      "finish_reason": "stop"}]}
                 response = b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"
                 mime = "text/event-stream"
             else:
@@ -161,19 +205,20 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path):
                 config = {
                     "config": {"adminAddr": "off", "statsAddr": "off", "readinessAddr": "off",
                                "enableIpv6": False, "workerThreads": 1},
+                    "frontendPolicies": {"accessLog": parameters["rawConfig"]["frontendPolicies"]["accessLog"]},
                     "binds": [{"port": proxy, "tunnelProtocol": "connect", "listeners": []},
                               {"port": 443, "mode": "internal", "listeners": [{
-                                  "protocol": "HTTPS", "hostname": HOST, "tls": tls_config,
-                                  "policies": listener_policies(rendered, HOST, peer),
-                                  "routes": [content_route(rendered, peer, f"127.0.0.1:{processor_port}")],
-                              }]}],
+                                  "protocol": "HTTPS", "hostname": host, "tls": tls_config,
+                                  "policies": listener_policies(rendered, host, peer),
+                                  "routes": [content_route(rendered, host, binding_id, peer, f"127.0.0.1:{processor_port}")],
+                              } for host, binding_id in [(api_host, "test-api"), (suggestion_host, "test-suggestions")]]}],
                 }
                 path = tmp_path / "config.json"
                 path.write_text(json.dumps(config))
                 log = tmp_path / "gateway.log"
                 with log.open("w") as stream:
                     proc = subprocess.Popen([binary, "-f", path], stdout=stream, stderr=stream,
-                                            env={"HOME": str(tmp_path), "PATH": os.defpath})
+                                            env={"HOME": str(tmp_path), "PATH": os.defpath, "RUST_LOG": parameters["logging"]["level"]})
                     try:
                         for _ in range(100):
                             assert proc.poll() is None, log.read_text()
@@ -183,12 +228,12 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path):
                             except OSError:
                                 await asyncio.sleep(0.05)
 
-                        def post(route, payload, key, authority):
+                        def post(route, payload, key, host, authority=None):
                             conn = http.client.HTTPSConnection("127.0.0.1", proxy, context=tls, timeout=5)
-                            conn.set_tunnel(HOST, headers={"Proxy-Authorization": key})
+                            conn.set_tunnel(host, headers={"Proxy-Authorization": key})
                             try:
                                 conn.request("POST", route, json.dumps(payload), {
-                                    "Host": authority, "Content-Type": "application/json", "Authorization": credential,
+                                    "Host": authority or host, "Content-Type": "application/json", "Authorization": credential,
                                     "Editor-Version": "vscode/1.123.4", "X-Initiator": "user",
                                 })
                                 response = conn.getresponse()
@@ -200,35 +245,53 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path):
                         responses = {"model": MODEL, "input": private, "store": False}
                         inline = {"prompt": private, "suffix": "suffix", "n": 1, "stream": True, "extra": {},
                                   "temperature": 0.1, "top_p": 1, "stop": ["\n"], "max_tokens": 64}
-                        for route, payload, key, authority, allowed in [
-                            ("/chat/completions", chat, allowed_key, HOST, True),
-                            ("/chat/completions", {**chat, "prediction": {"type": "content", "content": private}},
-                             allowed_key, HOST, True),
-                            ("/responses", responses, allowed_key, HOST + ":443", True),
-                            (f"/v1/engines/{MODEL}/completions", inline, allowed_key, HOST, True),
-                            ("/chat/completions", chat, limited_key, HOST, False),
-                            ("/responses", {**responses, "model": "unconfigured"}, allowed_key, HOST, False),
-                            (f"/v1/engines/{MODEL}/completions", {**inline, "model": MODEL}, allowed_key, HOST, False),
-                            ("/chat/completions", chat, allowed_key, "other.example.test", False),
+                        nes = json.loads((fixtures / "copilot-nes-request.json").read_text())
+                        inline_path = f"/v1/engines/{ENGINE}/completions"
+                        for route, payload, key, host, authority, destination in [
+                            ("/chat/completions", chat, allowed_key, api_host, None, DESTINATION),
+                            ("/responses", responses, allowed_key, api_host, api_host + ":443", DESTINATION),
+                            ("/chat/completions", nes, allowed_key, suggestion_host, None, NES_DEST),
+                            (inline_path, inline, limited_key, suggestion_host, None, INLINE_DEST),
+                            ("/chat/completions", nes, limited_key, suggestion_host, None, None),
+                            ("/chat/completions", chat, limited_key, api_host, None, None),
+                            ("/responses", {**responses, "model": "unconfigured"}, allowed_key, api_host, None, None),
+                            ("/chat/completions", chat, allowed_key, api_host, "other.example.test", None),
+                            ("/chat/completions", {**nes, "model": ENGINE}, allowed_key, suggestion_host, None, None),
+                            ("/chat/completions", {**nes, "tools": [{"type": "function"}]}, allowed_key, suggestion_host, None, None),
+                            ("/chat/completions", {**chat, "model": NES}, allowed_key, suggestion_host, None, None),
+                            ("/chat/completions", chat, allowed_key, suggestion_host, None, None),
+                            ("/responses", responses, allowed_key, suggestion_host, None, None),
+                            (f"/v1/engines/{NES}/completions", inline, allowed_key, suggestion_host, None, None),
+                            (inline_path, {**inline, "model": ENGINE}, allowed_key, suggestion_host, None, None),
                         ]:
                             forwarded.clear()
                             analyses.clear()
-                            status, body = await asyncio.to_thread(post, route, payload, key, authority)
-                            if allowed:
-                                assert status == 200, (route, status, body[:300], log.read_text()[-2000:])
-                                assert analyses == [DESTINATION]
+                            status, body = await asyncio.to_thread(post, route, payload, key, host, authority)
+                            if destination:
+                                assert status == 200, (host, route, status)
+                                assert analyses == [destination]
                                 assert len(forwarded) == 1
                                 upstream_path, headers, data = forwarded[0]
                                 assert upstream_path == route and private.encode() not in data and REVERSIBLE_TOKEN.encode() in data
-                                assert headers["authorization"] == credential and "proxy-authorization" not in headers
+                                auth_ok = headers.get("authorization") == credential and "proxy-authorization" not in headers
+                                assert auth_ok
                                 assert headers["editor-version"] == "vscode/1.123.4" and headers["x-initiator"] == "user"
                                 assert private.encode() in body and REVERSIBLE_TOKEN.encode() not in body
                             else:
-                                assert status >= 400 and not forwarded and not analyses
+                                assert status >= 400 and len(forwarded) == 0 and not analyses
+                        engine_available = False
+                        status, _ = await asyncio.to_thread(post, "/chat/completions", nes, allowed_key, suggestion_host)
+                        assert status >= 400 and len(forwarded) == 0
+                        engine_available = True
+                        await server.stop(0)
+                        status, _ = await asyncio.to_thread(post, inline_path, inline, limited_key, suggestion_host)
+                        assert status >= 400 and len(forwarded) == 0
                     finally:
                         proc.kill()
                         proc.wait(timeout=5)
                         service.shutdown()
                         thread.join(timeout=3)
+                captured = log.read_text()
+                assert not any(marker in captured for marker in (credential, allowed_key, limited_key, private, "/chat/completions"))
         finally:
             await server.stop(0)

@@ -4,18 +4,20 @@
 {{- $signer := required "copilotProxy requires aiGateway.proxy.signerSecretName" .Values.aiGateway.proxy.signerSecretName }}
 {{- if or (empty $cfg.hostname) (empty $cfg.inferenceHosts) (empty $cfg.allowedSourceCIDRs) }}{{ fail "copilotProxy requires hostname, inferenceHosts and allowedSourceCIDRs" }}{{ end }}
 {{- if has "localhost" (splitList "." $cfg.hostname) }}{{ fail "copilotProxy.hostname must not contain a localhost label" }}{{ end }}
+{{- $_ := required "copilotProxy.nodeName must be the node's kubernetes.io/hostname label" $cfg.nodeName }}
 {{- if not (regexMatch `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$` $signer) }}{{ fail "copilotProxy requires a valid inspection signer Secret name" }}{{ end }}
 {{- $octet := `(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])` }}
-{{- $private := printf `(10\.%s|172\.(1[6-9]|2[0-9]|3[01])|192\.168|100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7]))\.%s\.%s` $octet $octet $octet }}
-{{- if not (regexMatch (printf "^%s$" $private) $cfg.hostIP) }}{{ fail "copilotProxy.hostIP must be an explicit private or tailnet IPv4 address" }}{{ end }}
+{{- $tailnet := printf `100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.%s\.%s` $octet $octet }}
+{{- if not (regexMatch (printf "^%s$" $tailnet) $cfg.hostIP) }}{{ fail "copilotProxy.hostIP must be the node's tailnet IPv4 address" }}{{ end }}
 {{- range $cfg.allowedSourceCIDRs }}
-{{- if not (regexMatch (printf "^%s/32$" $private) .) }}{{ fail "copilotProxy.allowedSourceCIDRs requires explicit private or tailnet /32 sources" }}{{ end }}
+{{- if or (not (regexMatch (printf "^%s/32$" $tailnet) .)) (eq . (printf "%s/32" $cfg.hostIP)) }}{{ fail "copilotProxy.allowedSourceCIDRs requires independent tailnet /32 sources" }}{{ end }}
 {{- end }}
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayParameters
 metadata: {name: {{ $name }}, namespace: infra-agentgateway}
 spec:
-  logging: {level: "info,agent_llm=error"}
+  # Transport diagnostics may contain caller-controlled authorities, paths or query strings.
+  logging: {level: "off,agent_xds=info,agent_core::readiness=info"}
   service:
     spec:
       type: ClusterIP
@@ -25,6 +27,7 @@ spec:
       strategy: {type: Recreate}
       template:
         spec:
+          nodeSelector: {kubernetes.io/hostname: {{ $cfg.nodeName | quote }}}
           containers:
             - name: agentgateway
               ports:
@@ -37,6 +40,7 @@ spec:
     # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
     # Gate the TCP peer first. The only reachable backend is our loopback socket.
     frontendPolicies:
+      accessLog: {filter: "false"}
       networkAuthorization:
         rules:
           - >-
