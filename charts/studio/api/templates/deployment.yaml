@@ -193,6 +193,12 @@ spec:
             {{- if $gateway.enabled }}
             - name: STUDIO_GATEWAY_CATALOG_FILE
               value: /var/run/gateway/catalog/catalog.json
+            {{- with (.Values.aiGateway | default dict).copilotProxy }}
+            {{- if eq .enabled true }}
+            - name: STUDIO_COPILOT_PROXY_HOSTNAME
+              value: {{ required "Studio gateway requires aiGateway.copilotProxy.hostname for the enabled pilot" .hostname | quote }}
+            {{- end }}
+            {{- end }}
             {{- if $gateway.statusConfigMapName }}
             - name: STUDIO_GATEWAY_STATUS_FILE
               value: /var/run/gateway/status/status.json

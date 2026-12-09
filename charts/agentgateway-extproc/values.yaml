@@ -17,6 +17,8 @@ reasoning:
   maxFingerprints: 4096
 
 aiGateway:
+  copilotProxy:
+    enabled: false
   selfHosted:
     enabled: false
     runtimes: {}
@@ -39,7 +41,7 @@ monitorAgentgatewayExtproc:
     # Covers dependency failures and response failures after headers were sent.
     enabled: true
 
-  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.3@sha256:61b15fc507a28f792d77f9adb5562838672b49cc89bb8d182116a60691f8b5ad
+  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.26.0@sha256:6decfa9ff7e474b26f0f73c29da3e501aa2490b5d21216a59818d2cdb24b1c69
 
   # Docling requires exactly two fixed replicas (no HPA while enabled).
   replicas: 2

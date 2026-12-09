@@ -1,0 +1,28 @@
+aiGateway:
+  proxy: {signerSecretName: test-signer}
+  copilotProxy:
+    enabled: true
+    hostname: private.example.test
+    nodeName: fixture-node
+    hostIP: 100.64.0.8
+    allowedSourceCIDRs: [100.64.0.9/32]
+    inferenceHosts: [api.githubcopilot.com]
+authKeycloak:
+  agentgatewayClientRoles: ["llm:invoke", "model:remote/github/copilot/gpt-5-mini:invoke"]
+external-api-providers: []
+self-hosted-api-providers: []
+guardrails:
+  llmPolicyEngine: {models: []}
+external-subscription-providers:
+  - id: copilot-chat
+    enabled: true
+    provider: Copilot
+    providerId: github-copilot
+    upstreamURL: https://api.githubcopilot.com
+    profiles: [github-copilot-chat-v1, github-copilot-responses-v1]
+    routes:
+      copilot: {enabled: true}
+      api: {enabled: false}
+      inspected: {enabled: false}
+    credentialSources: [override]
+    models: [{name: remote/github/copilot/gpt-5-mini, upstreamModel: gpt-5-mini}]

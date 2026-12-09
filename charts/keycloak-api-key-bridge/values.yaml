@@ -19,6 +19,8 @@ authKeycloak:
 
 # Shared client values also supply the Gateway's opt-in discovery approvals.
 aiGateway:
+  copilotProxy:
+    enabled: false
   selfHosted:
     enabled: false
     chatBindingId: ""

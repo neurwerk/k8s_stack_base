@@ -5,6 +5,11 @@
 {{- $selfHosted := .Values.aiGateway.selfHosted }}
 {{- $profiles := list }}
 {{- range $id := keys $profileMap | sortAlpha }}
+{{- if hasPrefix "github-copilot-" $id }}
+{{- $selected := false }}
+{{- range $bindings }}{{ if and .copilot (has $id .profiles) }}{{ $selected = true }}{{ end }}{{ end }}
+{{- if not $selected }}{{ continue }}{{ end }}
+{{- end }}
 {{- $row := get $profileMap $id }}
 {{- $profile := pick $row "revision" "limitations" }}
 {{- $operations := list }}
@@ -31,9 +36,22 @@
 {{- $origin := printf "https://%s" .Values.infraAgentgatewayWrapper.hostname }}
 {{- $endpoints := dict }}{{- $destinationKeys := dict }}{{- $entryIds := dict }}
 {{- $projected := list }}
+{{- if .Values.aiGateway.copilotProxy.enabled }}
+{{- $id := "copilot-forward-proxy" }}
+{{- $route := dict "id" $id "url" (printf "http://%s:3128" .Values.aiGateway.copilotProxy.hostname) "entry_mode" "forward_proxy" "caller_auth_modes" (list "proxy_basic") "identity_header" "Proxy-Authorization" "provider_credential_source" "override" }}
+{{- $_ := set $endpoints $id $route }}
+{{- $hasContent := false }}
+{{- range $bindings }}{{ if .copilot }}{{ $hasContent = true }}{{ end }}{{ end }}
+{{- if not $hasContent }}
+{{- $_ := set $catalog "external-subscription-providers" (list (dict "id" $id "provider_id" "github-copilot" "display_name" "GitHub Copilot" "routes" (list $route) "destinations" list "global_credential_status" "disabled")) }}
+{{- $_ := set $entryIds $id true }}
+{{- end }}
+{{- end }}
 {{- range $binding := $bindings }}
+{{- if hasKey $entryIds $binding.id }}{{ fail "catalog entry IDs must be globally unique" }}{{ end }}
 {{- $_ := set $entryIds $binding.id true }}
 {{- $routes := list }}{{- $destinations := list }}
+{{- if $binding.copilot }}{{ $routes = list (get $endpoints "copilot-forward-proxy") }}{{ end }}
 {{- if $binding.api }}
 {{- $_ := required "API catalog endpoints require infraAgentgatewayWrapper.hostname" $.Values.infraAgentgatewayWrapper.hostname }}
 {{- range $entry := $binding.apiEntries }}

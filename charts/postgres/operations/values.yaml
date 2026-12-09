@@ -1,6 +1,9 @@
 # IMAGE SOURCE: upstream
 postgresBackup:
   enabled: false
+aiGateway:
+  copilotProxy:
+    enabled: false
 postgresOperations:
   # Exact client-approved NetworkPolicy peers for the sole document-store product.
   documentdbIngressPeers: []
