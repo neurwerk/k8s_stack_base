@@ -17,7 +17,7 @@ kind: AgentgatewayParameters
 metadata: {name: {{ $name }}, namespace: infra-agentgateway}
 spec:
   # Transport diagnostics may contain caller-controlled authorities, paths or query strings.
-  logging: {level: "off,agent_xds=info,agent_core::readiness=info"}
+  logging: {level: "off,request=info,agent_xds=info,agent_core::readiness=info", format: json}
   service:
     spec:
       type: ClusterIP
@@ -40,7 +40,30 @@ spec:
     # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
     # Gate the TCP peer first. The only reachable backend is our loopback socket.
     frontendPolicies:
-      accessLog: {filter: "false"}
+      accessLog:
+        # Only the verified post-inspection dispatch has both contexts and upstream timing.
+        filter: >-
+          has(metadata.neurwerk_admission) && metadata.neurwerk_admission.provider_id == "github-copilot" &&
+          metadata.neurwerk_admission.operation_id == "create" && has(proxy.upstreamDuration) &&
+          has(response.code) && extproc != null && "neurwerk.request_context" in extproc &&
+          extproc["neurwerk.request_context"].with(c,
+            c.request_id == metadata.neurwerk_admission.request_id && c.request_text_inspection == "scanned" &&
+            c.dispatch_binding_id == metadata.neurwerk_admission.binding_id && c.dispatch_destination_id == c.destination_id)
+        # The 1.8 static HTTP backend's default fields include the raw path/query,
+        # authority, incoming trace context and arbitrary error text. Remove before stdout.
+        remove: [gateway, listener, route_rule, route, endpoint, src.addr, src.identity, http.method, http.host,
+                 http.path, http.version, http.status, grpc.status, tls.sni, trace.id, span.id, jwt.sub, protocol,
+                 error, reason, duration, retry.attempt, agentgateway.user, agentgateway.group, agentgateway.session]
+        add:
+          studio_copilot: >-
+            metadata.neurwerk_admission.with(a, extproc["neurwerk.request_context"].with(c,
+              {"version":1, "id":a.request_id, "occurred_at":string(request.endTime), "http_status":response.code,
+               "outcome":(!has(proxy.error) && response.code >= 200 && response.code < 300 ? "success" : "failure"),
+               "cost_usd":0, "request_text_inspection":"scanned",
+               "dimensions":{"principal_id":a.principal_id, "model":c.destination_id, "destination_id":c.destination_id,
+                 "destination_kind":"model", "provider_id":a.provider_id, "binding_id":a.binding_id,
+                 "protocol_profile":a.protocol_profile, "operation_id":a.operation_id, "entry_mode":a.entry_mode,
+                 "provider_credential_source":a.provider_credential_source, "billing_classification":"subscription"}}))
       networkAuthorization:
         rules:
           - >-

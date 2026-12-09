@@ -167,7 +167,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $_ := set $binding "credentialHeader" (get $profiles $profile).credentialHeader -}}
 {{- end -}}
 {{- if hasKey $binding "billingMode" -}}
-{{- if or (ne (toJson $binding.billingMode) `"included"`) (not (has "openai-codex-responses-v1" $binding.profiles)) }}{{ fail "binding billingMode accepts only included on a Codex binding" }}{{ end -}}
+{{- if or (ne (toJson $binding.billingMode) `"included"`) (not (or $copilot (has "openai-codex-responses-v1" $binding.profiles))) }}{{ fail "binding billingMode accepts only included on a Codex or Copilot subscription binding" }}{{ end -}}
+{{- else if $copilot }}{{ fail "Copilot requires billingMode: included" }}
 {{- end -}}
 {{- if has "openai-codex-responses-v1" $binding.profiles -}}
 {{- if ne $binding.group "external-subscription-providers" }}{{ fail "Codex requires external-subscription-providers" }}{{ end -}}

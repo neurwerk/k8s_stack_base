@@ -13,6 +13,48 @@ CLASSIFIER = ROOT / "charts/fluent-bit/files/application-errors.lua"
 
 
 class FluentBitApplicationErrorTests(unittest.TestCase):
+    def test_only_dedicated_proxy_indexes_scanned_subscription_events(self) -> None:
+        fixture = """
+local uuid = "f572c809-2aa7-4be2-ab29-4a1f2234c88a"
+local event = {version=1, id=uuid, occurred_at="2026-12-09T00:01:02.345678Z", http_status=200,
+    outcome="success", cost_usd=0, request_text_inspection="scanned", headers="marker",
+    dimensions={principal_id="verified-sub", binding_id="example", destination_id="copilot/nes", model="copilot/nes",
+    provider_id="github-copilot", operation_id="create", destination_kind="model", entry_mode="forward_proxy",
+    protocol_profile="github-copilot-chat-v1", provider_credential_source="override", billing_classification="subscription",
+    prompt="marker"}}
+local peer = {namespace_name="infra-agentgateway", pod_name="copilot-forward-proxy-12345-abcde", container_name="agentgateway"}
+local function collect()
+    local record = {application={scope="request", studio_copilot=event, kubernetes=peer}, kubernetes=peer,
+                    log="raw marker", studio_copilot=event}
+    local _,_,out = opensearch_record("kube", 123, record)
+    return out
+end
+local out = collect()
+assert(out.log == nil and out.studio_copilot.id == uuid)
+assert(out.studio_copilot.headers == nil and out.studio_copilot.dimensions.prompt == nil)
+assert(out.studio_copilot.cost_usd == 0 and out.studio_copilot.total_tokens == nil)
+for key,wrong in pairs({namespace_name="other", pod_name="infra-agentgateway-gateway-abc-def", container_name="other"}) do
+    local old = peer[key]; peer[key] = wrong
+    assert(collect().studio_copilot == nil); peer[key] = old
+end
+for key,wrong in pairs({id="caller-id", version=2, outcome="ok", cost_usd=1, http_status=429,
+                        occurred_at="marker", request_text_inspection="unknown"}) do
+    local old = event[key]; event[key] = wrong
+    assert(collect().studio_copilot == nil); event[key] = old
+end
+for key,wrong in pairs({model="wrong", principal_id="", binding_id="with spaces", entry_mode="api",
+                        protocol_profile="unknown", provider_credential_source="global", billing_classification="metered"}) do
+    local old = event.dimensions[key]; event.dimensions[key] = wrong
+    assert(collect().studio_copilot == nil); event.dimensions[key] = old
+end
+event.http_status=429; event.outcome="failure"
+assert(collect().studio_copilot.http_status == 429)
+local _,_,spoof = opensearch_record("kube", 123, {studio_copilot=event, application={studio_copilot=event,kubernetes=peer}})
+assert(spoof.studio_copilot == nil)
+"""
+        subprocess.run(["lua", "-"], input=f"dofile({json.dumps(str(CLASSIFIER))})\n" + fixture,
+                       text=True, check=True, capture_output=True)
+
     def test_only_gateway_usage_metadata_survives_ingestion(self) -> None:
         fixture = f"""
 dofile({json.dumps(str(CLASSIFIER))})

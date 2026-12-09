@@ -193,6 +193,45 @@ function application_error(tag, timestamp, record)
     return 2, timestamp, record
 end
 
+local copilot_profiles = {
+    ["github-copilot-chat-v1"] = true, ["github-copilot-responses-v1"] = true,
+    ["github-copilot-inline-v1"] = true,
+}
+
+local function identifier(value)
+    return type(value) == "string" and #value <= 128 and value:match("^[%w][%w%._/%-]*$")
+end
+
+local function copilot_usage(event)
+    if type(event) ~= "table" or type(event.dimensions) ~= "table" then return nil end
+    local d = event.dimensions
+    local status = event.http_status
+    if event.version ~= 1 or event.cost_usd ~= 0 or event.request_text_inspection ~= "scanned"
+        or type(event.id) ~= "string" or #event.id ~= 36
+        or not event.id:match("^%x%x%x%x%x%x%x%x%-%x%x%x%x%-4%x%x%x%-[89abAB]%x%x%x%-%x%x%x%x%x%x%x%x%x%x%x%x$")
+        or type(event.occurred_at) ~= "string" or #event.occurred_at > 30
+        or not event.occurred_at:match("^%d%d%d%d%-%d%d%-%d%dT%d%d:%d%d:%d%d%.?%d*Z$")
+        or type(status) ~= "number" or status ~= math.floor(status) or status < 100 or status > 599
+        or not (event.outcome == "failure" or (event.outcome == "success" and status >= 200 and status < 300))
+        or not identifier(d.principal_id) or not identifier(d.binding_id) or not identifier(d.destination_id)
+        or d.model ~= d.destination_id or not copilot_profiles[d.protocol_profile]
+        or d.provider_id ~= "github-copilot" or d.operation_id ~= "create" or d.destination_kind ~= "model"
+        or d.entry_mode ~= "forward_proxy" or d.provider_credential_source ~= "override"
+        or d.billing_classification ~= "subscription" then return nil end
+    -- Construct both levels from reviewed fields; never index the supplied object.
+    return {
+        version = 1, id = event.id, occurred_at = event.occurred_at, http_status = status,
+        outcome = event.outcome, cost_usd = 0, request_text_inspection = "scanned",
+        dimensions = {
+            principal_id = d.principal_id, binding_id = d.binding_id, destination_id = d.destination_id,
+            model = d.model, provider_id = d.provider_id, operation_id = d.operation_id,
+            destination_kind = d.destination_kind, protocol_profile = d.protocol_profile,
+            entry_mode = d.entry_mode, provider_credential_source = d.provider_credential_source,
+            billing_classification = d.billing_classification,
+        },
+    }
+end
+
 -- All applications share daily indices. Never dynamically map their JSON keys:
 -- e.g. ts may be epoch seconds or an ISO timestamp, time may be a duration, and
 -- error may be text or an object. Keep the complete original text searchable in
@@ -203,6 +242,14 @@ function opensearch_record(tag, timestamp, record)
     -- Preserve its UUID across delivery retries; never index tool payloads.
     local application = record.application
     local kubernetes = record.kubernetes
+    if type(kubernetes) == "table" and kubernetes.namespace_name == "infra-agentgateway"
+        and kubernetes.container_name == "agentgateway" and type(kubernetes.pod_name) == "string"
+        and kubernetes.pod_name:match("^copilot%-forward%-proxy%-%w+%-%w+$") then
+        result.log = nil
+        if type(application) == "table" and application.scope == "request" then
+            result.studio_copilot = copilot_usage(application.studio_copilot)
+        end
+    end
     if type(kubernetes) == "table"
         and kubernetes.namespace_name == "infra-agentgateway"
         and type(kubernetes.pod_name) == "string"

@@ -6,6 +6,8 @@ import http.client
 import json
 import os
 from pathlib import Path
+from uuid import UUID
+from datetime import datetime
 import socket
 import subprocess
 import threading
@@ -48,6 +50,7 @@ def content_values(api_host=HOST, suggestion_host=SUGGESTIONS):
     values["authKeycloak"]["agentgatewayClientRoles"].extend(f"model:{d}:invoke" for d in (DESTINATION, NES_DEST, INLINE_DEST))
     subscription = {
         "enabled": True, "provider": "Copilot", "providerId": "github-copilot", "credentialSources": ["override"],
+        "billingMode": "included",
         "routes": {"api": {"enabled": False}, "inspected": {"enabled": False}, "copilot": {"enabled": True}},
     }
     values["external-subscription-providers"] = [
@@ -65,6 +68,13 @@ def test_refuse_uninspected_or_traced_copilot_models(model_settings):
     values["external-subscription-providers"][0]["models"][0].update(model_settings)
     rejection = render("agentgateway", values, check=False)
     assert rejection.returncode and "Copilot requires PII inspection" in rejection.stderr
+
+
+def test_require_included_billing_on_copilot():
+    values = content_values()
+    del values["external-subscription-providers"][0]["billingMode"]
+    rejection = render("agentgateway", values, check=False)
+    assert rejection.returncode and "Copilot requires billingMode: included" in rejection.stderr
 
 
 @pytest.mark.parametrize("api_host,suggestion_host", [
@@ -127,7 +137,9 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, s
     rendered = render("agentgateway", content_values(api_host, suggestion_host))
     parameters = resource(rendered, "AgentgatewayParameters", "copilot-forward-proxy")["spec"]
     engine_available = True
+    provider_failure = False
     forwarded, analyses = [], []
+    bridge_ids, expected_events = [], {}
     credential = "Bearer tid=fixture;exp=1:signature"
     allowed_key = "Basic Zml4dHVyZTphbGxvdw=="
     limited_key = "Basic Zml4dHVyZTpsaW1pdGVk"
@@ -156,6 +168,7 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, s
         def do_POST(self):
             if self.path == "/validate/proxy":
                 key = self.headers.get("proxy-authorization")
+                bridge_ids.append(self.headers["x-request-id"])
                 self.send_response(200 if key in (allowed_key, limited_key) else 403)
                 self.send_header("x-request-id", self.headers["x-request-id"])
                 self.send_header(HEADER, json.dumps({
@@ -169,6 +182,12 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, s
                 return
             data = self.rfile.read(int(self.headers["content-length"]))
             forwarded.append((self.path, dict((k.lower(), v) for k, v in self.headers.items()), data))
+            if provider_failure:
+                self.send_response(429)
+                self.send_header("content-type", "application/json")
+                self.end_headers()
+                self.wfile.write(b'{"error":{"message":"private-provider-error-marker"}}')
+                return
             if self.path.startswith("/v1/engines"):
                 event = {"choices": [{"index": 0, "text": REVERSIBLE_TOKEN, "finish_reason": "stop"}]}
                 response = b"data: " + json.dumps(event).encode() + b"\n\ndata: [DONE]\n\n"
@@ -204,7 +223,7 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, s
                 proxy = port()
                 config = {
                     "config": {"adminAddr": "off", "statsAddr": "off", "readinessAddr": "off",
-                               "enableIpv6": False, "workerThreads": 1},
+                               "enableIpv6": False, "workerThreads": 1, "logging": {"format": parameters["logging"]["format"]}},
                     "frontendPolicies": {"accessLog": parameters["rawConfig"]["frontendPolicies"]["accessLog"]},
                     "binds": [{"port": proxy, "tunnelProtocol": "connect", "listeners": []},
                               {"port": 443, "mode": "internal", "listeners": [{
@@ -235,6 +254,7 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, s
                                 conn.request("POST", route, json.dumps(payload), {
                                     "Host": authority or host, "Content-Type": "application/json", "Authorization": credential,
                                     "Editor-Version": "vscode/1.123.4", "X-Initiator": "user",
+                                    "X-Request-Id": "untrusted-id-marker", "X-User-Id": "untrusted-subject-marker",
                                 })
                                 response = conn.getresponse()
                                 return response.status, response.read()
@@ -277,8 +297,16 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, s
                                 assert auth_ok
                                 assert headers["editor-version"] == "vscode/1.123.4" and headers["x-initiator"] == "user"
                                 assert private.encode() in body and REVERSIBLE_TOKEN.encode() not in body
+                                profile = INLINE if destination == INLINE_DEST else RESPONSES if route == "/responses" else CHAT
+                                expected_events[bridge_ids[-1]] = (destination, profile, status, "success")
                             else:
                                 assert status >= 400 and len(forwarded) == 0 and not analyses
+                        provider_failure = True
+                        status, _ = await asyncio.to_thread(post, "/chat/completions", chat, allowed_key, api_host)
+                        assert status >= 400 and len(forwarded) == 1
+                        expected_events[bridge_ids[-1]] = (DESTINATION, CHAT, status, "failure")
+                        provider_failure = False
+                        forwarded.clear()
                         engine_available = False
                         status, _ = await asyncio.to_thread(post, "/chat/completions", nes, allowed_key, suggestion_host)
                         assert status >= 400 and len(forwarded) == 0
@@ -292,6 +320,27 @@ async def test_real_processor_on_inner_https(engine_reply, tmp_path, api_host, s
                         service.shutdown()
                         thread.join(timeout=3)
                 captured = log.read_text()
-                assert not any(marker in captured for marker in (credential, allowed_key, limited_key, private, "/chat/completions"))
+                forbidden = (credential, allowed_key, limited_key, private, REVERSIBLE_TOKEN, "/chat/completions", "/responses",
+                             "/v1/engines/", "untrusted-id-marker", "untrusted-subject-marker", "private-provider-error-marker")
+                assert not any(marker in captured for marker in forbidden)
+                events = []
+                for line in map(json.loads, captured.splitlines()):
+                    if line.get("scope") == "request":
+                        assert set(line) == {"time", "level", "scope", "studio_copilot"}
+                        events.append(line["studio_copilot"])
+                assert len(events) == len(expected_events) == len({e["id"] for e in events}) == 5
+                for event in events:
+                    request_id = event["id"]
+                    assert UUID(request_id).version == 4 and datetime.fromisoformat(event["occurred_at"]).utcoffset() is not None
+                    destination, profile, status, outcome = expected_events[request_id]
+                    assert event == {
+                        "version": 1, "id": request_id, "occurred_at": event["occurred_at"], "http_status": status,
+                        "outcome": outcome, "cost_usd": 0, "request_text_inspection": "scanned",
+                        "dimensions": {"principal_id": "test-user", "model": destination, "destination_id": destination,
+                                       "destination_kind": "model", "provider_id": "github-copilot",
+                                       "binding_id": "test-api" if destination == DESTINATION else "test-suggestions",
+                                       "protocol_profile": profile, "operation_id": "create", "entry_mode": "forward_proxy",
+                                       "provider_credential_source": "override", "billing_classification": "subscription"},
+                    }
         finally:
             await server.stop(0)

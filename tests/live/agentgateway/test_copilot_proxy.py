@@ -117,6 +117,7 @@ class CopilotProxyTest(unittest.TestCase):
             backend = f"127.0.0.1:{service.server_port}"
             ingress, tunnel = port(), port()
             config["config"].update(enableIpv6=False, adminAddr="off", statsAddr="off", readinessAddr="off", workerThreads=1)
+            config["config"]["logging"] = {"format": params["logging"]["format"]}
             outer = next(l for l in gateway["spec"]["listeners"] if l["name"] == "ingress")
             self.assertEqual((outer["port"], outer["protocol"]), (3128, "TCP"))
             route = resource(rendered, "TCPRoute", "copilot-connect")["spec"]
@@ -254,7 +255,7 @@ class CopilotProxyTest(unittest.TestCase):
                         proc.wait(timeout=5)
                 captured = log.read_text()
                 for marker in ("upstream-marker", "denied-marker", "query-marker", "path-marker", "header-marker",
-                               "dGVzdDp0ZXN0", "http.path", "/copilot_internal/"):
+                               "dGVzdDp0ZXN0", "http.path", "/copilot_internal/", "studio_copilot"):
                     self.assertFalse(marker in captured, "caller-controlled or request data appeared in gateway logs")
 
 
