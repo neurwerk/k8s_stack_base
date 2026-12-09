@@ -3,13 +3,17 @@
 import copy
 import json
 import re
+import shutil
+import tempfile
 import unittest
+from pathlib import Path
 
+import yaml
 from celpy import Environment, celtypes, json_to_cel
 from celpy.adapter import CELJSONEncoder
 
 import test_agentgateway_inspection as inspection
-from helm import documents, env_value, render, resource
+from helm import ROOT, documents, env_value, render, resource
 from test_agentgateway_inspection import (
     PROVIDER_GROUPS,
     binding_values,
@@ -41,6 +45,24 @@ def catalog(result):
 
 class GroupedGatewayTests(unittest.TestCase):
     evaluate = inspection.ApprovedOidcTests.evaluate
+
+    def test_incompatible_profile_credential_headers_rejected_in_either_order(self):
+        values = capacity_values(1)
+        binding = values["external-api-providers"][0]
+        chat, responses = "openai-chat-completions-v1", "openai-responses-v1"
+        with tempfile.TemporaryDirectory() as temp:
+            chart = Path(temp) / "agentgateway"
+            shutil.copytree(ROOT / "charts/agentgateway", chart)
+            path = chart / "catalog/ai-profiles.yaml"
+            profiles = yaml.safe_load(path.read_text())
+            profiles[responses]["credentialHeader"] = "x-api-key"
+            path.write_text(yaml.safe_dump(profiles))
+            for order in [[chat, responses], [responses, chat]]:
+                with self.subTest(order=order):
+                    binding["profiles"] = order
+                    result = render(chart, values, check=False)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("profiles require different provider credential headers", result.stderr)
 
     def test_mcp_source_metadata_is_trusted_and_independent_of_pii_scanning(self):
         values = binding_values()

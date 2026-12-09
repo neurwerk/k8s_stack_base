@@ -153,7 +153,9 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if or (not (kindIs "slice" $binding.profiles)) (empty $binding.profiles) (gt (len $binding.profiles) 2) (ne (len $binding.profiles) (len (uniq $binding.profiles))) }}{{ fail "binding profiles must select one or two unique implemented profiles" }}{{ end -}}
 {{- range $profile := $binding.profiles -}}
 {{- if or (not (hasKey $profiles $profile)) (not (has $binding.provider ((get $profiles $profile).providers | default list))) }}{{ fail "binding profile/provider combination has no admitted native path mapping" }}{{ end -}}
-{{- $_ := set $binding "credentialHeader" (get $profiles $profile).credentialHeader -}}
+{{- $header := (get $profiles $profile).credentialHeader -}}
+{{- if and (hasKey $binding "credentialHeader") (ne $binding.credentialHeader $header) }}{{ fail (printf "binding %s profiles require different provider credential headers" $id) }}{{ end -}}
+{{- $_ := set $binding "credentialHeader" $header -}}
 {{- end -}}
 {{- if hasKey $binding "billingMode" -}}
 {{- if or (ne (toJson $binding.billingMode) `"included"`) (not (has "openai-codex-responses-v1" $binding.profiles)) }}{{ fail "binding billingMode accepts only included on a Codex binding" }}{{ end -}}
