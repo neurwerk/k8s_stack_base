@@ -88,7 +88,8 @@
                 "enabled": {"type": "boolean"},
                 "path": {"type": "string", "maxLength": 128, "pattern": "^(/[a-z0-9][a-z0-9-]*)+$"}
               }},
-              "inspected": {"type": "object", "additionalProperties": false, "required": ["enabled"], "properties": {"enabled": {"type": "boolean"}}}
+              "inspected": {"type": "object", "additionalProperties": false, "required": ["enabled"], "properties": {"enabled": {"type": "boolean"}}},
+              "copilot": {"type": "object", "additionalProperties": false, "required": ["enabled"], "properties": {"enabled": {"type": "boolean"}}}
             }
           }
         },
@@ -141,6 +142,18 @@
         "enabled": {"const": true},
         "apiPort": {"type": "integer", "minimum": 1, "maximum": 65535},
         "proxy": {"type": "object"},
+        "copilotProxy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "hostname": {"type": "string", "maxLength": 253, "pattern": "^$|^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$"},
+            "hostIP": {"type": "string", "maxLength": 15},
+            "nodeName": {"type": "string", "maxLength": 63, "pattern": "^$|^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"},
+            "allowedSourceCIDRs": {"type": "array", "uniqueItems": true, "maxItems": 64, "items": {"type": "string", "maxLength": 18}},
+            "inferenceHosts": {"type": "array", "uniqueItems": true, "items": {"enum": ["api.githubcopilot.com", "api.business.githubcopilot.com", "api.individual.githubcopilot.com"]}}
+          }
+        },
         "selfHosted": {
           "type": "object", "additionalProperties": false,
           "properties": {

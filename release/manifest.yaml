@@ -339,7 +339,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.13.5
+      version: 5.13.6
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
@@ -359,7 +359,7 @@ spec:
       appVersion: 0.12.0
     - path: charts/agentgateway-extproc
       name: agentgateway-extproc
-      version: 2.4.4
+      version: 2.4.5
       appVersion: 0.26.0
     - path: charts/cert-manager/approval-policy
       name: infra-cert-manager-approval-policy
@@ -474,7 +474,7 @@ spec:
       appVersion: 26.7.2
     - path: charts/keycloak-api-key-bridge
       name: auth-keycloak-api-key-bridge
-      version: 2.0.8
+      version: 2.0.9
       appVersion: 0.12.1
     - path: charts/kube-prometheus-stack
       name: monitor-kube-prometheus-stack
@@ -569,7 +569,7 @@ spec:
       appVersion: pg18-0.116.0
     - path: charts/postgres/operations
       name: infra-postgres-operations
-      version: 1.7.0
+      version: 1.7.1
       appVersion: pg18-1.2.0
     - path: charts/reloader
       name: infra-reloader

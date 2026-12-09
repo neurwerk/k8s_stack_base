@@ -2,6 +2,7 @@
 {{- $revision := include "infra-agentgateway.aiRevision" . }}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
 {{- $entries := $binding.apiEntries }}
+{{- if $binding.copilot }}{{ $entries = list (dict "name" "copilot" "mode" "forward_proxy" "listener" (replace "." "-" $binding.host) "prefix" "/") }}{{ end }}
 {{- if $binding.inspect }}{{ $entries = append $entries (dict "name" "proxy" "mode" "forward_proxy" "listener" (printf "inspect-%s" $binding.id) "prefix" "/") }}{{ end }}
 {{- $innerExpression := include "infra-agentgateway.destinationPolicyExpression" $binding }}
 {{- if gt (len $innerExpression) 16384 }}{{ fail "v6 destination_policy exceeds native metadata limit" }}{{ end }}
@@ -18,8 +19,8 @@ metadata:
     {{- include "infra-agentgateway.aiLabels" $ | nindent 4 }}
 spec:
   parentRefs:
-    - {name: infra-agentgateway-gateway, sectionName: {{ $entry.listener }}}
-  {{- if eq $entry.name "proxy" }}
+    - {name: {{ ternary "copilot-forward-proxy" "infra-agentgateway-gateway" (eq $entry.name "copilot") }}, sectionName: {{ $entry.listener }}}
+  {{- if eq $entry.mode "forward_proxy" }}
   hostnames: [{{ $binding.host | quote }}]
   {{- end }}
   rules:
@@ -48,6 +49,11 @@ spec:
         matchExpressions:
           - >-
             {{- $authorization | nindent 12 }}
+            {{- if $binding.copilot }}
+            && request.pathAndQuery == metadata.neurwerk_identity.path && !has(jwt.sub) &&
+            json(request.body).with(body, !("tools" in body) || body.tools == []) &&
+            size(metadata.neurwerk_identity.stripped_credential_headers) == 0
+            {{- end }}
     # Disable retries explicitly, including inherited Gateway retry settings.
     # Accounting currently observes one upstream attempt.
     retry:
@@ -98,12 +104,17 @@ spec:
               set:
                 - name: ':path'
                   value: '"/v1/responses"'
+              {{- else if $binding.copilot }}
+              set:
+                - name: ':path'
+                  value: {{ first $operation.paths | toJson | squote }}
               {{- end }}
         {{- end }}
 {{- end }}
 {{- range $model := $binding.models }}
 {{- $name := printf "ai-%s-%s" $binding.id (sha256sum $model.name | trunc 12) }}
 {{- $matches := list $model.name }}
+{{- if $binding.copilot }}{{ $matches = list $model.upstreamModel }}{{ end }}
 {{/* Google selects by URL before consulting body.model. Its unique upstream-name
 alias needs the same exact virtual route; it is not a second catalog destination. */}}
 {{- if eq $binding.provider "Gemini" }}{{ $matches = list $model.name $model.upstreamModel | uniq }}{{ end }}
@@ -154,7 +165,7 @@ spec:
     - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ai-{{ $binding.id }}-{{ $entry.name }}, sectionName: models}
     {{- end }}
   visibility: Internal
-  {{- $included := and (eq ($binding.billingMode | default "") "included") (eq $source "override") }}
+  {{- $included := and (eq $binding.provider "OpenAI") (eq ($binding.billingMode | default "") "included") (eq $source "override") }}
   provider: {{ ternary "Custom" $binding.provider $included }}
   baseURL: {{ $model.upstreamURL | default $binding.upstreamURL | quote }}
   {{- if $included }}
@@ -166,6 +177,9 @@ spec:
     formats: [{type: Completions}]
   {{- end }}
   policies:
+    {{- if $binding.copilot }}
+    auth: {passthrough: {}}
+    {{- end }}
     {{- if eq $source "global" }}
     auth:
       secretRef: {name: {{ $binding.authSecret | quote }}}
@@ -190,6 +204,12 @@ spec:
             extproc["neurwerk.request_context"].content_tracing_enabled == {{ $model.contentTracingEnabled }} &&
             extproc["neurwerk.request_context"].pii_policy.enabled == {{ $model.piiEnabled }} &&
             {{ (get $binding.modelBindings $model.name).required_permissions | toJson }}.all(p, p in metadata.neurwerk_admission.permissions)
+            {{- if $binding.copilot }}
+            && metadata.neurwerk_admission.upstream_authority == {{ $binding.host | toJson }}
+            && extproc["neurwerk.request_context"].request_text_inspection == "scanned"
+            && extproc["neurwerk.request_context"].target_credential_mode == "override"
+            && extproc["neurwerk.request_context"].requested_model == {{ $model.upstreamModel | toJson }}
+            {{- end }}
             {{- if eq $source "global" }}
             && {{ printf "provider:%s:global-use" $binding.providerId | toJson }} in metadata.neurwerk_admission.permissions
             {{- end }}

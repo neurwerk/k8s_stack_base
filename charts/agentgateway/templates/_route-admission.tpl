@@ -49,6 +49,9 @@
 "entry_mode": {{ .entry.mode | toJson }},
 "destination_kind": {{ $binding.kind | default "model" | toJson }},
 "provider_id": {{ $binding.providerId | toJson }}, "binding_id": {{ $binding.id | toJson }},
+{{- if $binding.copilot }}
+"upstream_authority": {{ $binding.host | toJson }},
+{{- end }}
 {{- if and (eq .entry.mode "api") (ne ($binding.kind | default "model") "mcp") }}
  "api_path_prefix": {{ .entry.prefix | toJson }},
 {{- end }}

@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+# Usage: build-translator READONLY_UPSTREAM_REPO PRIVATE_BUILD_DIRECTORY GO_BINARY
+set -euo pipefail
+repo=$(realpath "$1")
+build=$(realpath -m "$2")
+go=$(realpath "$3")
+fixture=$(realpath "$(dirname "$0")/translate_test.go")
+revision=131238ca603537775c76456586825f280f00a32f
+case "$build/" in "$repo/"*) echo "Select a build directory outside the upstream checkout" >&2; exit 1 ;; esac
+[[ $(git -C "$repo" rev-parse 'v1.8.0^{commit}') == "$revision" ]]
+export GOTOOLCHAIN=local
+[[ $("$go" version) == 'go version go1.27.4 linux/amd64' ]]
+mkdir -p "$build"/{tmp,build,gomod}
+# Never overlay an existing checkout, even a previous test build.
+src=$(mktemp -d "$build/source.XXXXXXXX")
+git -C "$repo" archive "$revision" | tar -x -C "$src"
+mkdir "$src/controller/nativechatfixture"
+cp "$fixture" "$src/controller/nativechatfixture/"
+cd "$src"
+export TMPDIR="$build/tmp" GOCACHE="$build/build" GOMODCACHE="$build/gomod"
+export GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org GOFLAGS=-mod=readonly CGO_ENABLED=0
+"$go" mod download
+"$go" mod verify
+for f in go.mod go.sum api/go.mod api/go.sum; do
+    git -C "$repo" show "$revision:$f" | cmp - "$f"
+done
+GOPROXY=off "$go" test -p 2 -c -ldflags="-s -w" -o "$build/translate" ./controller/nativechatfixture

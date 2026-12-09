@@ -17,6 +17,8 @@ reasoning:
   maxFingerprints: 4096
 
 aiGateway:
+  copilotProxy:
+    enabled: false
   selfHosted:
     enabled: false
     runtimes: {}

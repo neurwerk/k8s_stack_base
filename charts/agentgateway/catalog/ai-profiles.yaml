@@ -1,4 +1,20 @@
 # Adapter IDs are part of the extProc contract, not user-defined code or CEL.
+github-copilot-chat-v1:
+  providers: [Copilot]
+  credentialHeader: authorization
+  revision: "1"
+  path: /v1/chat/completions
+  proxyPath: /chat/completions
+  operations: [{id: create, support: unknown, restoration_scope: request, limitations: ["Native inspected Chat only."]}]
+  limitations: ["Requires caller provider credentials and current-request PII inspection."]
+github-copilot-responses-v1:
+  providers: [Copilot]
+  credentialHeader: authorization
+  revision: "1"
+  path: /v1/responses
+  proxyPath: /responses
+  operations: [{id: create, support: unknown, restoration_scope: request, limitations: ["Inspected HTTP Responses only."]}]
+  limitations: ["Requires caller provider credentials and current-request PII inspection."]
 openai-chat-completions-v1:
   providers: [OpenAI, Openrouter, Deepseek, Custom]
   credentialHeader: authorization
