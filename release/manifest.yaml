@@ -359,8 +359,8 @@ spec:
       appVersion: 0.12.0
     - path: charts/agentgateway-extproc
       name: agentgateway-extproc
-      version: 2.4.3
-      appVersion: 0.25.3
+      version: 2.4.4
+      appVersion: 0.26.0
     - path: charts/cert-manager/approval-policy
       name: infra-cert-manager-approval-policy
       version: 1.2.10
@@ -491,7 +491,7 @@ spec:
           sha256: 5ee4dc1695ec4784544a5d667530ad86bc89743031ec4e900652cb94bbd788aa
     - path: charts/langfuse
       name: monitor-langfuse
-      version: 2.0.45
+      version: 2.0.46
       appVersion: 4.28.1
       dependencyLock:
         digest: sha256:68156b8f74aa153f2e33eb76f6ac11e9277c1a8fe8073c3f37da8834a97292cc
@@ -590,15 +590,15 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.5.3
-      appVersion: 0.29.3
+      version: 2.5.4
+      appVersion: 0.30.0
     - path: charts/studio/shared
       name: studio-shared
       version: 1.0.0
     - path: charts/studio/web
       name: studio
-      version: 1.1.7
-      appVersion: 0.29.3
+      version: 1.1.8
+      appVersion: 0.30.0
     - path: charts/tailscale/access
       name: tailscale-access
       version: 0.1.1
@@ -943,7 +943,7 @@ spec:
       eligibility: included
       origins:
       - charts/kube-prometheus-stack/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.3@sha256:61b15fc507a28f792d77f9adb5562838672b49cc89bb8d182116a60691f8b5ad
+    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.26.0@sha256:6decfa9ff7e474b26f0f73c29da3e501aa2490b5d21216a59818d2cdb24b1c69
       pinned: true
       eligibility: included
       origins:
@@ -970,17 +970,17 @@ spec:
       origins:
       - charts/pii-engine-model-sync/values.yaml
       - charts/pii-engine/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.29.3@sha256:8025a8ed5271131b73db9dc67c2a8bbf8ab07a03d3b6f1b5a4dbf7400cce91b1
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.30.0@sha256:80da8fffe1241106002ed5cc7f747632cbf2397ef0ee922c56fd2fb0d35d730b
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.29.3@sha256:d822e1ff2b5693b6dd7f1ccb67791b087a6ddf46ae64bd9cc7902f23bbdc88be
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.30.0@sha256:7361dff96243bc7ea29de1c71d18d3f07a7e8ce1638324791f778a4b8ac107fe
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.29.3@sha256:f491d833a4a7cc995705035ff3b14eb9eb21152911411416bfa5486e928af064
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.30.0@sha256:0c80386c74c9736e4ec5c785872fb3a8266512a4019f7daac30316d0bd09dc13
       pinned: true
       eligibility: included
       origins:

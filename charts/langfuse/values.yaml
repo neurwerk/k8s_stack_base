@@ -40,7 +40,7 @@ rejectedRequestDebug:
 monitorLangfuseWrapper:
   rejectionDebug:
     # Same published retention-capable image as the extProc runtime.
-    cleanupImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.25.3@sha256:61b15fc507a28f792d77f9adb5562838672b49cc89bb8d182116a60691f8b5ad
+    cleanupImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.26.0@sha256:6decfa9ff7e474b26f0f73c29da3e501aa2490b5d21216a59818d2cdb24b1c69
     cleanupResources:
       requests: {cpu: 50m, memory: 64Mi}
       limits: {cpu: 250m, memory: 128Mi}
