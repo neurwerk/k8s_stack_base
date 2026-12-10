@@ -95,8 +95,10 @@ aiGateway:
   approvedOidcClients: [] # [{clientId: example-addon, bindings: [example-api]}]
   copilotProxy:
     enabled: false
+    # private-lan opts into RFC1918 host and peer addresses (last octet 1–254).
+    networkMode: tailnet
     hostname: ""
-    # Pin to this kubernetes.io/hostname and bind TCP 3128 on its tailnet IPv4 address.
+    # Pin to this kubernetes.io/hostname and bind TCP 3128 on its selected IPv4 address.
     nodeName: ""
     hostIP: ""
     allowedSourceCIDRs: []
