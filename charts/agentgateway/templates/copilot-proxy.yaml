@@ -34,7 +34,7 @@ kind: AgentgatewayParameters
 metadata: {name: {{ $name }}, namespace: infra-agentgateway}
 spec:
   # Transport diagnostics may contain caller-controlled authorities, paths or query strings.
-  logging: {level: "off,request=info,agent_xds=info,agent_core::readiness=info", format: json}
+  logging: {level: {{ printf "off,request=%s,agent_xds=info,agent_core::readiness=info" ($cfg.requestLogLevel | default "info") | quote }}, format: json}
   env:
     - name: AGENTGATEWAY_DATABASE_PASSWORD
       valueFrom:
