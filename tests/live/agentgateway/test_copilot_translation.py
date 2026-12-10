@@ -20,8 +20,9 @@ NAMESPACE = "infra-agentgateway"
 PROCESSOR_NS = "monitor-agentgateway-extproc"
 
 
-def fixture_manifests(directory):
-    rendered = render("agentgateway", value_files=(LINT_VALUES, HERE / "controller/chat-values.yaml"))
+def fixture_manifests(directory, rendered=None):
+    if rendered is None:
+        rendered = render("agentgateway", value_files=(LINT_VALUES, HERE / "controller/chat-values.yaml"))
     kinds = {"HTTPRoute", "TCPRoute", "AgentgatewayPolicy", "AgentgatewayModel", "AgentgatewayBackend", "Gateway"}
     objects = []
     for obj in documents(rendered):

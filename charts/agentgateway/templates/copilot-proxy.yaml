@@ -1,5 +1,11 @@
 {{- $cfg := .Values.aiGateway.copilotProxy }}
 {{- if $cfg.enabled }}
+{{- $traceChat := false }}
+{{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- if $binding.copilot }}
+{{- range $binding.models }}{{ if .contentTracingEnabled }}{{ $traceChat = true }}{{ end }}{{ end }}
+{{- end }}
+{{- end }}
 {{- $name := "copilot-forward-proxy" }}
 {{- $signer := required "copilotProxy requires aiGateway.proxy.signerSecretName" .Values.aiGateway.proxy.signerSecretName }}
 {{- if or (empty $cfg.hostname) (empty $cfg.inferenceHosts) (empty $cfg.allowedSourceCIDRs) }}{{ fail "copilotProxy requires hostname, inferenceHosts and allowedSourceCIDRs" }}{{ end }}
@@ -28,7 +34,7 @@ kind: AgentgatewayParameters
 metadata: {name: {{ $name }}, namespace: infra-agentgateway}
 spec:
   # Transport diagnostics may contain caller-controlled authorities, paths or query strings.
-  logging: {level: "off,request=info,agent_xds=info,agent_core::readiness=info", format: json}
+  logging: {level: {{ printf "off,request=%s,agent_xds=info,agent_core::readiness=info" ($cfg.requestLogLevel | default "info") | quote }}, format: json}
   env:
     - name: AGENTGATEWAY_DATABASE_PASSWORD
       valueFrom:
@@ -69,6 +75,30 @@ spec:
     # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
     # Gate the TCP peer first. The only reachable backend is our loopback socket.
     frontendPolicies:
+      {{- if $traceChat }}
+      tracing:
+        host: monitor-langfuse-otel-collector-service.monitor-langfuse.svc.cluster.local:4317
+        protocol: grpc
+        resources:
+          service.name: '"copilot-forward-proxy"'
+        randomSampling: true
+        filter: >-
+          has(metadata.neurwerk_admission) && metadata.neurwerk_admission.protocol_profile == "github-copilot-chat-v1" &&
+          metadata.neurwerk_admission.provider_id == "github-copilot" && has(proxy.upstreamDuration) &&
+          !has(proxy.error) && response.code == 200 &&
+          extproc["neurwerk.request_context"].with(c, c.content_tracing_enabled && c.request_text_inspection == "scanned" &&
+            c.request_id == metadata.neurwerk_admission.request_id && c.dispatch_binding_id == metadata.neurwerk_admission.binding_id &&
+            c.dispatch_destination_id == c.destination_id)
+        remove: [http.path, http.host, url.full, url.path, url.query, error, reason, src.addr, client.address, src.identity, server.address, tls.sni, gen_ai.response.id, gen_ai.response.model]
+        attributes:
+          span.name: '"chat"'
+          gen_ai.prompt: {{ include "infra-agentgateway.llmTraceInput" . | quote }}
+          gen_ai.completion: {{ include "infra-agentgateway.llmTraceOutput" . | quote }}
+          gen_ai.usage.cost: 'has(llm.cost) ? double(llm.cost.total) : null'
+          langfuse.session.id: {{ include "infra-agentgateway.llmTraceSession" . | quote }}
+          langfuse.user.id: 'metadata.neurwerk_admission.principal_id'
+          {{- include "infra-agentgateway.aiTelemetry" . | nindent 10 }}
+      {{- end }}
       accessLog:
         filter: >-
           has(metadata.neurwerk_admission) && metadata.neurwerk_admission.provider_id == "github-copilot" &&

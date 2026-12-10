@@ -205,7 +205,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if hasKey $destinations $name }}{{ fail "each canonical model must belong to exactly one provider/upstream binding" }}{{ end -}}
 {{- $_ := set $destinations $name true -}}
 {{- $normalized := mergeOverwrite (dict "piiEnabled" true "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
-{{- if and $copilot (or (not $normalized.piiEnabled) $normalized.contentTracingEnabled (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot Chat requires PII inspection, disabled content tracing, and an exact wire model ID" }}{{ end -}}
+{{- if and $copilot (or (not $normalized.piiEnabled) (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}
+{{- if and $copilot $normalized.contentTracingEnabled (not (deepEqual $binding.profiles (list "github-copilot-chat-v1"))) }}{{ fail "Copilot content tracing requires a Chat-only binding" }}{{ end -}}
 {{- $streamFix := $binding.normalizeStreamCreated -}}
 {{- if hasKey $model "normalizeStreamCreated" -}}
 {{- if not (kindIs "bool" $model.normalizeStreamCreated) }}{{ fail "model normalizeStreamCreated must be boolean" }}{{ end -}}
