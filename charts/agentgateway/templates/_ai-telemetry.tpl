@@ -46,3 +46,16 @@ Historical/legacy requests keep absent flags. */}}
 {{- $_ := set $fields "neurwerk.cost_known" (printf `has(metadata.neurwerk_admission) ? (%s && has(llm.cost) && has(llm.costRates)) : null` $usageKnown) -}}
 {{- $fields | toYaml -}}
 {{- end -}}
+
+{{- define "infra-agentgateway.modelUsageDatabase" -}}
+llm: metadata
+{{- if .Values.aiGateway.enabled }}
+add:
+  {{- include "infra-agentgateway.aiTelemetry" . | nindent 2 }}
+{{- end }}
+{{- end -}}
+
+{{- define "infra-agentgateway.databaseLogging" -}}
+url: "postgresql://agentgateway:${AGENTGATEWAY_DATABASE_PASSWORD}@postgres-operations.infra-postgres-operations.svc.cluster.local:5432/agentgateway?sslmode=disable"
+maxConnections: {{ . }}
+{{- end -}}

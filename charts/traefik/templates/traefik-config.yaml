@@ -1,4 +1,9 @@
 {{- include "traefik.validateForwardProxy" . -}}
+{{- $copilot := .Values.aiGateway.copilotProxy }}
+{{- $proxyIngress := and $copilot.enabled $copilot.traefikIngress }}
+{{- if and $proxyIngress (or (empty .Values.traefik.externalIP) (ne .Values.traefik.externalIP $copilot.hostIP)) }}
+{{- fail "copilotProxy.traefikIngress requires traefik.externalIP to match copilotProxy.hostIP" }}
+{{- end }}
 # =============================================================================
 # Traefik configuration — k3s HelmChartConfig
 # =============================================================================
@@ -13,10 +18,13 @@ metadata:
     app.kubernetes.io/part-of: kube-system
 spec:
   valuesContent: |-
-    # Direct host ports provide node ingress; K3s ServiceLB must not claim them.
     service:
       spec:
         type: ClusterIP
+        {{- with .Values.traefik.externalIP }}
+        externalIPs: [{{ . | quote }}]
+        externalTrafficPolicy: Local
+        {{- end }}
 
     # A singleton host-port pod cannot use a surging rolling update.
     updateStrategy:
@@ -28,14 +36,21 @@ spec:
         port: {{ .Values.traefik.ports.web.port }}
         exposedPort: {{ .Values.traefik.ports.web.exposedPort }}
         protocol: TCP
+        {{- if not .Values.traefik.externalIP }}
         hostPort: {{ .Values.traefik.ports.web.exposedPort }}
+        {{- end }}
       websecure:
         port: {{ .Values.traefik.ports.websecure.port }}
         exposedPort: {{ .Values.traefik.ports.websecure.exposedPort }}
         protocol: TCP
         tls:
           enabled: true
+        {{- if not .Values.traefik.externalIP }}
         hostPort: {{ .Values.traefik.ports.websecure.exposedPort }}
+        {{- end }}
+      {{- if $proxyIngress }}
+      copilot: {port: 3128, exposedPort: 3128, protocol: TCP, expose: {default: true}}
+      {{- end }}
 
     # ── Providers ────────────────────────────────────────────────────────────
     providers:
@@ -52,7 +67,7 @@ spec:
     # ── Logs ─────────────────────────────────────────────────────────────────
     logs:
       general:
-        level: WARN
+        level: {{ ternary "DEBUG" "WARN" (and $proxyIngress (eq $copilot.requestLogLevel "debug")) }}
       access:
         enabled: {{ .Values.traefik.accessLogs.enabled }}
         filters:

@@ -38,3 +38,19 @@ toJson({"messages": llm.prompt}.merge(default(
   "tool_calls": default(llm.toolCalls, null)
 }) : null)
 {{- end -}}
+
+{{/* A dedicated trace-only span can gate content in its filter. The shared
+gateway also emits spans without content, so gate its two content fields here. */}}
+{{- define "infra-agentgateway.modelTraceAttributes" -}}
+{{- $fields := include "infra-agentgateway.aiTelemetry" .root | fromYaml -}}
+{{- $content := dict "gen_ai.prompt" (include "infra-agentgateway.llmTraceInput" .root) "gen_ai.completion" (include "infra-agentgateway.llmTraceOutput" .root) -}}
+{{- range $key, $expression := $content -}}
+{{- if $.contentCondition -}}
+{{- $expression = printf `(%s) ? %s : null` $.contentCondition $expression -}}
+{{- end -}}
+{{- $_ := set $fields $key $expression -}}
+{{- end -}}
+{{- $_ := set $fields "gen_ai.usage.cost" `has(llm.cost) ? double(llm.cost.total) : null` -}}
+{{- $_ := set $fields "langfuse.session.id" (include "infra-agentgateway.llmTraceSession" .root) -}}
+{{- toYaml $fields -}}
+{{- end -}}
