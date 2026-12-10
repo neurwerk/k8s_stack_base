@@ -8,13 +8,20 @@
 {{- if not (regexMatch `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$` $signer) }}{{ fail "copilotProxy requires a valid inspection signer Secret name" }}{{ end }}
 {{- $octet := `(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])` }}
 {{- $address := printf `100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.%s\.%s` $octet $octet }}
-{{- if eq $cfg.networkMode "private-lan" }}
+{{- if has $cfg.networkMode (list "private-lan" "office-subnet") }}
 {{- $hostOctet := `(25[0-4]|2[0-4][0-9]|1[0-9]{2}|[1-9][0-9]?)` }}
 {{- $address = printf `(10\.%s|172\.(1[6-9]|2[0-9]|3[01])|192\.168)\.%s\.%s` $octet $octet $hostOctet }}
 {{- end }}
 {{- if not (regexMatch (printf "^%s$" $address) $cfg.hostIP) }}{{ fail (printf "copilotProxy.hostIP must be a node IPv4 address in %s mode" $cfg.networkMode) }}{{ end }}
+{{- if eq $cfg.networkMode "office-subnet" }}
+{{- $ip := splitList "." $cfg.hostIP }}
+{{- $third := int (index $ip 2) }}
+{{- $subnet := printf "%s.%s.%d.0/22" (index $ip 0) (index $ip 1) (sub $third (mod $third 4)) }}
+{{- if not (deepEqual $cfg.allowedSourceCIDRs (list $subnet)) }}{{ fail "copilotProxy.office-subnet requires only the canonical /22 containing hostIP" }}{{ end }}
+{{- else }}
 {{- range $cfg.allowedSourceCIDRs }}
 {{- if or (not (regexMatch (printf "^%s/32$" $address) .)) (eq . (printf "%s/32" $cfg.hostIP)) }}{{ fail (printf "copilotProxy.allowedSourceCIDRs requires independent %s /32 peers" $cfg.networkMode) }}{{ end }}
+{{- end }}
 {{- end }}
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayParameters

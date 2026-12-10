@@ -114,6 +114,31 @@ class CopilotProxyTest(unittest.TestCase):
                 rejected = {"aiGateway": {**values["aiGateway"], "copilotProxy": {**private, "allowedSourceCIDRs": invalid}}}
                 self.assertNotEqual(render("agentgateway", rejected, check=False).returncode, 0)
 
+    def test_office_subnet_requires_only_the_local_canonical_prefix(self):
+        private = {"enabled": True, "networkMode": "office-subnet", "hostname": "private.example.test",
+                   "nodeName": "fixture-node", "hostIP": "10.42.7.19", "allowedSourceCIDRs": ["10.42.4.0/22"],
+                   "inferenceHosts": ["api.githubcopilot.com"]}
+        values = {"aiGateway": {"proxy": {"signerSecretName": "test-signer"}, "copilotProxy": private}}
+        rendered = render("agentgateway", values)
+        name = "copilot-forward-proxy"
+        params = resource(rendered, "AgentgatewayParameters", name)["spec"]
+        pod = params["deployment"]["spec"]["template"]["spec"]
+        self.assertEqual(pod["containers"][0]["ports"], [{
+            "name": "listener-3128", "protocol": "TCP", "containerPort": 3128, "hostPort": 3128, "hostIP": "10.42.7.19",
+        }])
+        self.assertEqual(params["rawConfig"]["frontendPolicies"]["networkAuthorization"]["rules"], [
+            '(destination.port == 3128 && ["10.42.4.0/22"].exists(c, cidr(c).containsIP(source.rawAddress))) || '
+            '(destination.port == 443 && cidr("127.0.0.1/32").containsIP(source.rawAddress))',
+        ])
+        self.assertEqual(resource(rendered, "NetworkPolicy", name)["spec"]["ingress"], [{
+            "ports": [{"port": 3128, "protocol": "TCP"}], "from": [{"ipBlock": {"cidr": "10.42.4.0/22"}}],
+        }])
+        for invalid in ([], ["0.0.0.0/0"], ["10.42.0.0/21"], ["10.42.8.0/22"], ["10.42.7.0/22"],
+                        ["10.42.4.0/22", "10.42.8.1/32"]):
+            with self.subTest(sources=invalid):
+                rejected = {"aiGateway": {**values["aiGateway"], "copilotProxy": {**private, "allowedSourceCIDRs": invalid}}}
+                self.assertNotEqual(render("agentgateway", rejected, check=False).returncode, 0)
+
     def test_control_reads_require_both_credentials_and_an_allowed_source(self):
         binary = Path(os.environ["AGENTGATEWAY_BIN"]).resolve()
         self.assertEqual(hashlib.sha256(binary.read_bytes()).hexdigest(), SHA256)
