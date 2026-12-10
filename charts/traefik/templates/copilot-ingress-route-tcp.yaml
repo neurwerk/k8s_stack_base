@@ -1,0 +1,13 @@
+{{- if and .Values.aiGateway.copilotProxy.enabled .Values.aiGateway.copilotProxy.traefikIngress }}
+apiVersion: traefik.io/v1alpha1
+kind: IngressRouteTCP
+metadata: {name: copilot-forward-proxy, namespace: infra-agentgateway}
+spec:
+  entryPoints: [copilot]
+  routes:
+    - match: HostSNI(`*`)
+      services:
+        - name: copilot-forward-proxy
+          port: 3128
+          proxyProtocol: {version: 2}
+{{- end }}

@@ -10,7 +10,9 @@
 {{- $signer := required "copilotProxy requires aiGateway.proxy.signerSecretName" .Values.aiGateway.proxy.signerSecretName }}
 {{- if or (empty $cfg.hostname) (empty $cfg.inferenceHosts) (empty $cfg.allowedSourceCIDRs) }}{{ fail "copilotProxy requires hostname, inferenceHosts and allowedSourceCIDRs" }}{{ end }}
 {{- if has "localhost" (splitList "." $cfg.hostname) }}{{ fail "copilotProxy.hostname must not contain a localhost label" }}{{ end }}
+{{- if not $cfg.traefikIngress }}
 {{- $_ := required "copilotProxy.nodeName must be the node's kubernetes.io/hostname label" $cfg.nodeName }}
+{{- end }}
 {{- if not (regexMatch `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$` $signer) }}{{ fail "copilotProxy requires a valid inspection signer Secret name" }}{{ end }}
 {{- $octet := `(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])` }}
 {{- $address := printf `100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.%s\.%s` $octet $octet }}
@@ -49,6 +51,7 @@ spec:
     spec:
       replicas: 1
       strategy: {type: Recreate}
+      {{- if not $cfg.traefikIngress }}
       template:
         spec:
           nodeSelector: {kubernetes.io/hostname: {{ $cfg.nodeName | quote }}}
@@ -56,6 +59,7 @@ spec:
             - name: agentgateway
               ports:
                 - {name: listener-3128, protocol: TCP, containerPort: 3128, hostPort: 3128, hostIP: {{ $cfg.hostIP | quote }}}
+      {{- end }}
   {{- with .Values.infraAgentgatewayWrapper.modelCatalog.sources }}
   modelCatalog:
     sources:
@@ -68,8 +72,7 @@ spec:
         user: 'has(extauthz.principal_id) ? extauthz.principal_id : ""'
       logging:
         database:
-          url: "postgresql://agentgateway:${AGENTGATEWAY_DATABASE_PASSWORD}@postgres-operations.infra-postgres-operations.svc.cluster.local:5432/agentgateway?sslmode=disable"
-          maxConnections: 2
+          {{- include "infra-agentgateway.databaseLogging" 2 | nindent 10 }}
       enableIpv6: false
       sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-api-key, x-goog-api-key, api-key, cookie, set-cookie]
     # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
@@ -92,12 +95,8 @@ spec:
         remove: [http.path, http.host, url.full, url.path, url.query, error, reason, src.addr, client.address, src.identity, server.address, tls.sni, gen_ai.response.id, gen_ai.response.model]
         attributes:
           span.name: '"chat"'
-          gen_ai.prompt: {{ include "infra-agentgateway.llmTraceInput" . | quote }}
-          gen_ai.completion: {{ include "infra-agentgateway.llmTraceOutput" . | quote }}
-          gen_ai.usage.cost: 'has(llm.cost) ? double(llm.cost.total) : null'
-          langfuse.session.id: {{ include "infra-agentgateway.llmTraceSession" . | quote }}
           langfuse.user.id: 'metadata.neurwerk_admission.principal_id'
-          {{- include "infra-agentgateway.aiTelemetry" . | nindent 10 }}
+          {{- include "infra-agentgateway.modelTraceAttributes" (dict "root" .) | nindent 10 }}
       {{- end }}
       accessLog:
         filter: >-
@@ -109,13 +108,11 @@ spec:
             c.dispatch_destination_id == c.destination_id)
         remove: [http.path, http.host, tls.sni, error, reason, src.addr, src.identity, trace.id, span.id]
         database:
-          llm: metadata
-          add:
-            {{- include "infra-agentgateway.aiTelemetry" . | nindent 12 }}
+          {{- include "infra-agentgateway.modelUsageDatabase" . | nindent 10 }}
       networkAuthorization:
         rules:
           - >-
-            (destination.port == 3128 && {{ $cfg.allowedSourceCIDRs | toJson }}.exists(c, cidr(c).containsIP(source.rawAddress))) ||
+            (destination.port == 3128 && {{ $cfg.allowedSourceCIDRs | toJson }}.exists(c, cidr(c).containsIP({{ ternary "source.address" "source.rawAddress" $cfg.traefikIngress }}))) ||
             (destination.port == 443 && cidr("127.0.0.1/32").containsIP(source.rawAddress))
     gateways:
       tunnel: {port: 3129, bindAddress: "127.0.0.1", protocol: HTTP}
@@ -174,6 +171,16 @@ spec:
   targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }}, port: 3129}]
   frontend:
     connect: {mode: Tunnel}
+{{- if $cfg.traefikIngress }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: copilot-ingress, namespace: infra-agentgateway}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }}, port: 3128}]
+  frontend:
+    proxyProtocol: {mode: Strict, version: V2}
+{{- end }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -185,7 +192,14 @@ spec:
   ingress:
     - ports: [{port: 3128, protocol: TCP}]
       from:
+        {{- if $cfg.traefikIngress }}
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: kube-system}
+          podSelector:
+            matchLabels: {app.kubernetes.io/name: traefik}
+        {{- else }}
         {{- range $cfg.allowedSourceCIDRs }}
         - ipBlock: {cidr: {{ . | quote }}}
+        {{- end }}
         {{- end }}
 {{- end }}

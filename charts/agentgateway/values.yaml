@@ -95,6 +95,8 @@ aiGateway:
   approvedOidcClients: [] # [{clientId: example-addon, bindings: [example-api]}]
   copilotProxy:
     enabled: false
+    # Accept PROXY v2 exclusively from Traefik instead of exposing a node hostPort.
+    traefikIngress: false
     # private-lan opts into RFC1918 host and peer addresses (last octet 1–254).
     # office-subnet requires a private-lan host and its exact canonical /22 as the only allowedSourceCIDRs entry.
     networkMode: tailnet
