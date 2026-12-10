@@ -144,14 +144,21 @@ async def check_accounting(admin, log):
 
 
 @pytest.mark.asyncio
-async def test_translated_chat(tmp_path, engine_reply):
+@pytest.mark.parametrize("trace_format", [None, "json", "sse"])
+async def test_translated_chat(tmp_path, engine_reply, trace_format):
     gateway = Path(os.environ["AGENTGATEWAY_BIN"]).resolve()
     assert hashlib.sha256(gateway.read_bytes()).hexdigest() == SHA256
     for required_port in (3128, 3129):
         with socket.socket() as reservation:
             reservation.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             reservation.bind(("0.0.0.0", required_port))
-    manifests = fixture_manifests(tmp_path)
+    values = yaml.safe_load((HERE / "controller/chat-values.yaml").read_text())
+    if trace_format:
+        binding, = values["external-subscription-providers"]
+        binding["profiles"] = ["github-copilot-chat-v1"]
+        binding["models"][0]["contentTracingEnabled"] = True
+    rendered = render("agentgateway", values, value_files=(LINT_VALUES,))
+    manifests = fixture_manifests(tmp_path, rendered)
     tls = origin_tls(tmp_path)
     client_tls = ssl.create_default_context(cafile=str(tmp_path / "ca.crt"))
     calls, scans, server_names = [], [], []
@@ -197,11 +204,19 @@ async def test_translated_chat(tmp_path, engine_reply):
             data = self.rfile.read(int(self.headers["content-length"]))
             calls.append((self.path, {k.lower(): v for k, v in self.headers.items()}, data))
             response = json.dumps({"id": "test", "object": "chat.completion", "created": 1, "model": MODEL,
-                                   "choices": [{"index": 0, "message": {"role": "assistant", "content": REVERSIBLE_TOKEN},
+                                   "choices": [{"index": 0, "message": {"role": "assistant", "content": REVERSIBLE_TOKEN + " provider-only-marker"},
                                                 "finish_reason": "stop"}],
                                    "usage": {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}}).encode()
+            if trace_format == "sse":
+                def event(text, finish):
+                    frame = {"id": "test", "object": "chat.completion.chunk", "created": 1, "model": MODEL,
+                             "choices": [{"index": 0, "delta": {"role": "assistant", "content": text}, "finish_reason": finish}]}
+                    if finish:
+                        frame["usage"] = {"prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5}
+                    return b"data: " + json.dumps(frame).encode() + b"\n\n"
+                response = event(REVERSIBLE_TOKEN + " provider-", None) + event("only-marker", "stop") + b"data: [DONE]\n\n"
             self.send_response(200)
-            self.send_header("content-type", "application/json")
+            self.send_header("content-type", "text/event-stream" if trace_format == "sse" else "application/json")
             self.send_header("content-length", str(len(response)))
             self.end_headers()
             self.wfile.write(response)
@@ -217,6 +232,8 @@ async def test_translated_chat(tmp_path, engine_reply):
         try:
             if payload is None:
                 payload = {"model": MODEL, "messages": [{"role": "user", "content": TEXT}]}
+                if trace_format == "sse":
+                    payload["stream"] = True
             conn.request("POST", path, json.dumps(payload), headers=headers)
             response = conn.getresponse()
             return response.status, response.read()
@@ -242,9 +259,30 @@ async def test_translated_chat(tmp_path, engine_reply):
             "FIXTURE_MANIFESTS": str(inputs), "FIXTURE_OUTPUT": str(tmp_path / "snapshot"), "FIXTURE_XDS_LISTENER": str(listener),
         }))
         await wait_for(lambda: listener.exists() and listener.stat().st_size, controller)
-        rendered = render("agentgateway", value_files=(LINT_VALUES, HERE / "controller/chat-values.yaml"))
         params = resource(rendered, "AgentgatewayParameters", GATEWAY)["spec"]
         raw = params["rawConfig"]
+        exports = []
+        if trace_format:
+            from opentelemetry.proto.collector.trace.v1 import trace_service_pb2, trace_service_pb2_grpc
+
+            class Receiver(trace_service_pb2_grpc.TraceServiceServicer):
+                async def Export(self, request, context):
+                    exports.append(request)
+                    return trace_service_pb2.ExportTraceServiceResponse()
+
+            sink = grpc.aio.server()
+            trace_service_pb2_grpc.add_TraceServiceServicer_to_server(Receiver(), sink)
+            target = sink.add_insecure_port("127.0.0.1:0")
+            await sink.start()
+            stack.push_async_callback(sink.stop, 0)
+            tracing = raw["frontendPolicies"]["tracing"]
+            tracing["host"] = f"127.0.0.1:{target}"
+            baseline = resource(rendered, "AgentgatewayParameters", "infra-agentgateway-parameters")
+            fields = baseline["spec"]["rawConfig"]["config"]["tracing"]["fields"]["add"]
+            for key in ("gen_ai.prompt", "gen_ai.completion"):
+                tracing["attributes"]["fixture.baseline." + key] = fields[key]
+        else:
+            assert "tracing" not in raw["frontendPolicies"]
         admin = port()
         raw["config"].update(adminAddr=f"127.0.0.1:{admin}", statsAddr="off", readinessAddr="off",
                              xdsAddress="http://" + listener.read_text())
@@ -277,4 +315,21 @@ async def test_translated_chat(tmp_path, engine_reply):
         engine_online = False
         assert (await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN))[0] >= 400
         assert len(calls) == 1
+        if trace_format:
+            def generations():
+                return [span for batch in exports for resource_span in batch.resource_spans
+                        for scope in resource_span.scope_spans for span in scope.spans
+                        if any(attr.key == "gen_ai.prompt" for attr in span.attributes)]
+            await wait_for(generations, proc)
+            span, = generations()
+            attrs = {a.key: a.value.string_value for a in span.attributes}
+            for key in ("gen_ai.prompt", "gen_ai.completion"):
+                assert attrs[key] == attrs["fixture.baseline." + key]
+            assert REVERSIBLE_TOKEN in attrs["gen_ai.prompt"]
+            assert json.loads(attrs["gen_ai.completion"]) == {
+                "messages": [{"role": "assistant", "content": REVERSIBLE_TOKEN + " provider-only-marker"}],
+                "tool_calls": None,
+            }
+            assert all(value.encode() not in batch.SerializeToString()
+                       for batch in exports for value in (TEXT, PROVIDER_TOKEN, PROXY_KEY))
         await check_accounting(admin, tmp_path / "gateway.log")

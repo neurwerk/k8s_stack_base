@@ -37,6 +37,10 @@
 rejectedRequestDebug:
   enabled: false
 
+aiGateway:
+  copilotProxy:
+    enabled: false
+
 monitorLangfuseWrapper:
   rejectionDebug:
     # Same published retention-capable image as the extProc runtime.

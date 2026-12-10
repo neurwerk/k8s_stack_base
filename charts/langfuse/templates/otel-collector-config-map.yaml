@@ -38,6 +38,13 @@ data:
           max_interval: 30s
           max_elapsed_time: 300s
     processors:
+      {{- if .Values.aiGateway.copilotProxy.enabled }}
+      filter/copilot_generation:
+        error_mode: propagate
+        traces:
+          span:
+            - 'resource.attributes["service.name"] == "copilot-forward-proxy" and attributes["neurwerk.request_id"] == nil'
+      {{- end }}
       # Only gateway-produced normalized fields become Studio's top-level metadata.
       # Native 1.6 OTLP additions stringify booleans; never coerce arbitrary values.
       transform/langfuse_neurwerk:
@@ -45,7 +52,11 @@ data:
         trace_statements:
           - context: span
             conditions:
+              {{- if .Values.aiGateway.copilotProxy.enabled }}
+              - '(resource.attributes["service.name"] == "infra-agentgateway-gateway" or resource.attributes["service.name"] == "copilot-forward-proxy") and attributes["neurwerk.request_id"] != nil'
+              {{- else }}
               - 'resource.attributes["service.name"] == "infra-agentgateway-gateway" and attributes["neurwerk.request_id"] != nil'
+              {{- end }}
             statements:
               {{- range $field := list "request_id" "entry_mode" "destination_kind" "destination_id" "provider_id" "binding_id" "protocol_profile" "operation_id" "provider_credential_source" "policy_revision" "requested_model" "resolved_model" "dispatch_binding_id" "dispatch_destination_id" "request_text_inspection" "target_credential_mode" "dispatch_attempted" "request_outcome" "billing_classification" "token_usage_known" "cost_known" }}
               {{- $source := printf "neurwerk.%s" $field }}
@@ -66,5 +77,5 @@ data:
       pipelines:
         traces:
           receivers: [otlp]
-          processors: [transform/langfuse_neurwerk, batch]
+          processors: [{{ if .Values.aiGateway.copilotProxy.enabled }}filter/copilot_generation, {{ end }}transform/langfuse_neurwerk, batch]
           exporters: [otlphttp/langfuse]
