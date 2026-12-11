@@ -40,6 +40,22 @@ def metadata(result):
     return json.loads(config["data"]["metadata.json"])
 
 
+def metadata_capacity_values(long_names=False):
+    values = capacity_values(16)
+    bindings = values["external-api-providers"]
+    for binding in bindings:
+        binding["models"] = []
+    rows = []
+    for i in range(256):
+        binding = bindings[i % len(bindings)]
+        name = f"model/{i}" + ("/" + "x" * 110 if long_names else "")
+        binding["models"].append({"name": name, "upstreamModel": f"upstream-{i}"})
+        values["authKeycloak"]["agentgatewayClientRoles"].append(f"model:{name}:invoke")
+        rows.append(record(binding["id"], name))
+    values["gatewayModelMetadata"] = {"enabled": True, "models": rows}
+    return values
+
+
 class GatewayMetadataTests(unittest.TestCase):
     def test_metadata_only_changes_leave_primary_and_runtime_resources_identical(self):
         values = values_with_metadata()
@@ -128,25 +144,15 @@ class GatewayMetadataTests(unittest.TestCase):
         self.assertIn("pairs must be unique", render("agentgateway", values, check=False).stderr)
 
     def test_record_bound_accepts_256_unique_models_and_rejects_257(self):
-        values = capacity_values(256)
-        values["gatewayModelMetadata"] = {
-            "enabled": True, "models": [record(f"provider-{i}", f"model/{i}") for i in range(256)],
-        }
+        values = metadata_capacity_values()
         self.assertEqual(len(metadata(render("agentgateway", values))["models"]), 256)
         values["gatewayModelMetadata"]["models"].append(record("provider-256", "model/256"))
         self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
 
     def test_serialized_document_size_is_bounded_after_json_escaping(self):
-        values = capacity_values(256)
-        rows = []
-        for i, binding in enumerate(values["external-api-providers"]):
-            public_id = f"model/{i}/" + "x" * 110
-            binding["models"][0]["name"] = public_id
-            values["authKeycloak"]["agentgatewayClientRoles"].append(f"model:{public_id}:invoke")
-            row = record(binding["id"], public_id)
+        values = metadata_capacity_values(long_names=True)
+        for row in values["gatewayModelMetadata"]["models"]:
             row["provenance"]["source"] = "<" * 512
-            rows.append(row)
-        values["gatewayModelMetadata"] = {"enabled": True, "models": rows}
         failed = render("agentgateway", values, check=False)
         self.assertNotEqual(failed.returncode, 0)
         self.assertIn("metadata exceeds 1 MiB", failed.stderr)
