@@ -97,15 +97,7 @@ spec:
           {{- end }}
       {{- if .Values.guardrails.llmPolicyEngine.enabled }}
       http:
-        {{- $maxBufferSize := int .Values.guardrails.llmPolicyEngine.maxBufferSize }}
-        {{- if .Values.docling.enabled }}{{ $maxBufferSize = 67108864 }}{{ end }}
-        {{- if and .Values.aiGateway.selfHosted.enabled .Values.aiGateway.selfHosted.transcription.enabled }}
-        {{- $maxBufferSize = int (max $maxBufferSize .Values.aiGateway.selfHosted.transcription.maxRequestBytes) }}
-        {{- end }}
-        {{- if and .Values.aiGateway.selfHosted.enabled (hasKey .Values.aiGateway.selfHosted.runtimes "vad-general") }}
-        {{- $maxBufferSize = int (max $maxBufferSize 27262976) }}
-        {{- end }}
-        maxBufferSize: {{ $maxBufferSize }}
+        maxBufferSize: {{ include "infra-agentgateway.inspectionBufferSize" . }}
       {{- end }}
     config:
       adminAddr: "0.0.0.0:15000"

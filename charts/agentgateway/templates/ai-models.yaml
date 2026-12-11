@@ -19,7 +19,7 @@ metadata:
     {{- include "infra-agentgateway.aiLabels" $ | nindent 4 }}
 spec:
   parentRefs:
-    - {name: {{ ternary "copilot-forward-proxy" "infra-agentgateway-gateway" (eq $entry.name "copilot") }}, sectionName: {{ $entry.listener }}}
+    - {name: {{ ternary (include "infra-agentgateway.inspectionGateway" $) "infra-agentgateway-gateway" (eq $entry.mode "forward_proxy") }}, sectionName: {{ $entry.listener }}}
   {{- if eq $entry.mode "forward_proxy" }}
   hostnames: [{{ $binding.host | quote }}]
   {{- end }}

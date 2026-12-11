@@ -38,7 +38,7 @@ spec:
       ports:
         - port: {{ .Values.aiGateway.apiPort }}
           protocol: TCP
-    {{- if and .Values.aiGateway.enabled .Values.aiGateway.proxy.enabled }}
+    {{- if and .Values.aiGateway.enabled .Values.aiGateway.proxy.enabled (not .Values.aiGateway.copilotProxy.enabled) }}
     - from:
         {{- toYaml .Values.aiGateway.proxy.ingressPeers | nindent 8 }}
       ports:

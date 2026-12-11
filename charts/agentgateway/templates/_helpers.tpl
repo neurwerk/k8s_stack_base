@@ -87,3 +87,31 @@
 {{- end -}}
 {{- end -}}
 {{- end -}}
+{{- define "infra-agentgateway.inspectionGateway" -}}
+{{ ternary "copilot-forward-proxy" "infra-agentgateway-gateway" .Values.aiGateway.copilotProxy.enabled }}
+{{- end -}}
+
+{{- define "infra-agentgateway.inspectionBufferSize" -}}
+{{- $size := int .Values.guardrails.llmPolicyEngine.maxBufferSize -}}
+{{- if .Values.docling.enabled }}{{ $size = 67108864 }}{{ end -}}
+{{- $self := .Values.aiGateway.selfHosted -}}
+{{- if and $self.enabled $self.transcription.enabled }}{{ $size = max $size $self.transcription.maxRequestBytes }}{{ end -}}
+{{- if and $self.enabled (hasKey $self.runtimes "vad-general") }}{{ $size = max $size 27262976 }}{{ end -}}
+{{- $size -}}
+{{- end -}}
+
+{{- define "infra-agentgateway.providerInspectionListeners" -}}
+{{- range include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- if .inspect }}
+- name: inspect-{{ .id }}
+  port: 443
+  hostname: {{ .host | quote }}
+  protocol: HTTPS
+  tls:
+    mode: Terminate
+    options: {agentgateway.dev/tls-certificate-source: DYNAMIC_CA}
+    certificateRefs: [{kind: Secret, name: {{ $.Values.aiGateway.proxy.signerSecretName | quote }}}]
+  allowedRoutes: {namespaces: {from: Same}, kinds: [{group: gateway.networking.k8s.io, kind: HTTPRoute}]}
+{{- end }}
+{{- end }}
+{{- end -}}

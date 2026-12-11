@@ -58,6 +58,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if gt (len $entries) 256 }}{{ fail "provider configuration supports at most 256 aggregate entries" }}{{ end -}}
 {{- if and $entries (not $.Values.guardrails.llmPolicyEngine.enabled) }}{{ fail "model bindings require guardrails.llmPolicyEngine.enabled" }}{{ end -}}
 {{- $ports := list (int $.Values.infraAgentgatewayWrapper.ports.service.http) 443 15000 15020 15021 -}}
+{{- if and $cfg.copilotProxy.enabled $cfg.proxy.enabled (has (int $cfg.proxy.port) (list 3128 3129)) }}{{ fail "the HTTPS proxy backend port conflicts with a shared proxy listener" }}{{ end -}}
 {{- range $port := list $cfg.apiPort $cfg.proxy.port -}}
 {{- if or (not (regexMatch `^[1-9][0-9]*$` (toJson $port))) (gt (int $port) 65535) (has (int $port) $ports) }}{{ fail "aiGateway ports must be distinct, nonreserved TCP ports" }}{{ end -}}
 {{- $ports = append $ports (int $port) -}}
@@ -151,6 +152,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if hasKey $upstreams $upstreamIdentity }}{{ fail "one provider/upstream binding must own all its credential modes and models" }}{{ end -}}
 {{- $_ := set $upstreams $upstreamIdentity true -}}
 {{- if $binding.inspect -}}
+{{- if and $cfg.publicPassthrough.enabled (has $host $cfg.publicPassthrough.blockedHosts) }}{{ fail "blockedHosts conflicts with an inspected provider" }}{{ end -}}
+{{- if and $cfg.copilotProxy.enabled (has $host (prepend $cfg.copilotProxy.inferenceHosts "api.github.com")) }}{{ fail "two inspection listeners cannot own the same host" }}{{ end -}}
 {{- if not $cfg.proxy.enabled }}{{ fail "inspection bindings require aiGateway.proxy.enabled" }}{{ end -}}
 {{- if or (ne $parsed.scheme "https") (not (has $parsed.host (list $host (printf "%s:443" $host)))) }}{{ fail "inspection requires an exact HTTPS upstream on port 443" }}{{ end -}}
 {{- if hasKey $hosts $host }}{{ fail "only one inspected binding may own each exact hostname" }}{{ end -}}
@@ -330,6 +333,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- if and $selfHosted.enabled (not $chatFound) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
 {{- if gt (len $hosts) 62 }}{{ fail "inspection supports at most 62 providers: Gateway API allows 64 listeners, including API and forward-proxy" }}{{ end -}}
+{{- if and $cfg.copilotProxy.enabled (gt (add 3 (len $cfg.copilotProxy.inferenceHosts) (len $hosts) (ternary 1 0 $cfg.publicPassthrough.enabled) (ternary 1 0 $cfg.proxy.enabled)) 64) }}{{ fail "shared proxy exceeds the Gateway limit of 64 listeners" }}{{ end -}}
 {{- if gt (len $destinations) 256 }}{{ fail "aggregate model destinations exceed 256" }}{{ end -}}
 {{- $localTargets := dict -}}
 {{- range $binding := $effective -}}
@@ -364,7 +368,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if or (not (regexMatch `^[1-9][0-9]*$` (toJson $cfg.proxy.publicPort))) (gt (int $cfg.proxy.publicPort) 65535) }}{{ fail "aiGateway.proxy.publicPort must be a TCP port" }}{{ end -}}
 {{- if eq $cfg.proxy.hostname $.Values.infraAgentgatewayWrapper.hostname }}{{ fail "API and proxy hostnames must differ for shared HTTPS ingress" }}{{ end -}}
 {{- if or (eq $cfg.proxy.tlsSecretName "infra-agentgateway-tls") (eq $cfg.proxy.tlsSecretName $cfg.proxy.signerSecretName) }}{{ fail "proxy TLS must use its own Secret, separate from API TLS and inspection signing" }}{{ end -}}
-{{- if empty $hosts }}{{ fail "proxy requires at least one inspected binding" }}{{ end -}}
+{{- if and (empty $hosts) (not $cfg.copilotProxy.enabled) }}{{ fail "proxy requires at least one inspected binding" }}{{ end -}}
 {{- if or (not (kindIs "slice" $cfg.proxy.ingressPeers)) (empty $cfg.proxy.ingressPeers) }}{{ fail "proxy requires explicit ingressPeers for the selected L4 path" }}{{ end -}}
 {{- range $peer := $cfg.proxy.ingressPeers -}}
 {{- if or (empty (($peer.namespaceSelector | default dict).matchLabels)) (empty (($peer.podSelector | default dict).matchLabels)) (hasKey $peer "ipBlock") }}{{ fail "proxy ingressPeers require explicit namespace and pod labels" }}{{ end -}}

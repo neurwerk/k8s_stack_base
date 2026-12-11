@@ -17,7 +17,7 @@ kind: Gateway
 metadata:
   name: infra-agentgateway-gateway
   namespace: infra-agentgateway
-  {{- if and .Values.aiGateway.enabled .Values.aiGateway.proxy.enabled }}
+  {{- if and .Values.aiGateway.enabled .Values.aiGateway.proxy.enabled (not .Values.aiGateway.copilotProxy.enabled) }}
   annotations:
     agentgateway.dev/internal-ports: "443"
   {{- end }}
@@ -40,7 +40,7 @@ spec:
         namespaces: {from: Same}
         kinds:
           - {group: gateway.networking.k8s.io, kind: HTTPRoute}
-    {{- if .Values.aiGateway.proxy.enabled }}
+    {{- if and .Values.aiGateway.proxy.enabled (not .Values.aiGateway.copilotProxy.enabled) }}
     - name: forward-proxy
       port: {{ .Values.aiGateway.proxy.port }}
       hostname: {{ .Values.aiGateway.proxy.hostname | quote }}
@@ -51,22 +51,5 @@ spec:
           - {kind: Secret, name: {{ .Values.aiGateway.proxy.tlsSecretName | quote }}}
       allowedRoutes:
         namespaces: {from: Same}
-    {{- range include "infra-agentgateway.aiBindings" . | fromJsonArray }}
-    {{- if .inspect }}
-    - name: inspect-{{ .id }}
-      port: 443
-      hostname: {{ .host | quote }}
-      protocol: HTTPS
-      tls:
-        mode: Terminate
-        options:
-          agentgateway.dev/tls-certificate-source: DYNAMIC_CA
-        certificateRefs:
-          - {kind: Secret, name: {{ $.Values.aiGateway.proxy.signerSecretName | quote }}}
-      allowedRoutes:
-        namespaces: {from: Same}
-        kinds:
-          - {group: gateway.networking.k8s.io, kind: HTTPRoute}
-    {{- end }}
-    {{- end }}
+    {{- include "infra-agentgateway.providerInspectionListeners" . | nindent 4 }}
     {{- end }}
