@@ -112,6 +112,8 @@ spec:
         {{- end }}
 {{- end }}
 {{- range $model := $binding.models }}
+{{- $piiPolicy := dict "enabled" (ne $model.piiMode "disabled") }}
+{{- if eq $model.piiMode "observe" }}{{ $_ := set $piiPolicy "observe" true }}{{ end }}
 {{- $name := printf "ai-%s-%s" $binding.id (sha256sum $model.name | trunc 12) }}
 {{- $matches := list $model.name }}
 {{- if $binding.copilot }}{{ $matches = list $model.upstreamModel }}{{ end }}
@@ -202,7 +204,7 @@ spec:
             metadata.neurwerk_admission.provider_credential_source == {{ $source | toJson }} &&
             metadata.neurwerk_admission.policy_revision == {{ $revision | toJson }} &&
             extproc["neurwerk.request_context"].content_tracing_enabled == {{ $model.contentTracingEnabled }} &&
-            extproc["neurwerk.request_context"].pii_policy.enabled == {{ $model.piiEnabled }} &&
+            extproc["neurwerk.request_context"].pii_policy == {{ $piiPolicy | toJson }} &&
             {{ (get $binding.modelBindings $model.name).required_permissions | toJson }}.all(p, p in metadata.neurwerk_admission.permissions)
             {{- if $binding.copilot }}
             && metadata.neurwerk_admission.upstream_authority == {{ $binding.host | toJson }}
@@ -258,7 +260,7 @@ spec:
             extproc["neurwerk.request_context"].dispatch_destination_id == {{ $binding.localReroute | toJson }} &&
             extproc["neurwerk.request_context"].dispatch_binding_id == {{ $target.binding_id | toJson }} &&
             extproc["neurwerk.request_context"].resolved_model == {{ $target.upstream_model | toJson }} &&
-            extproc["neurwerk.request_context"].pii_policy.enabled == {{ $model.piiEnabled }} &&
+            extproc["neurwerk.request_context"].pii_policy == {{ $piiPolicy | toJson }} &&
             extproc["neurwerk.request_context"].content_tracing_enabled == {{ and $model.contentTracingEnabled $target.content_tracing_enabled }} &&
             {{ concat (get $binding.modelBindings $model.name).required_permissions $target.required_permissions (list (printf "provider:%s:global-use" $binding.providerId)) | uniq | toJson }}.all(p, p in metadata.neurwerk_admission.permissions)
     transformations:

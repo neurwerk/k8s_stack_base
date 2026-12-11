@@ -167,8 +167,7 @@ the concrete routing branch, never names, groups, URLs or policy route classes. 
 {{- end -}}
 {{- end -}}
 {{- end -}}
-{{- $pii := true -}}
-{{- if hasKey $model "piiEnabled" }}{{- $pii = $model.piiEnabled }}{{- end -}}
+{{- $pii := ne (include "infra-agentgateway.piiMode" $model) "disabled" -}}
 {{- $face := $processing -}}
 {{- if hasKey $model "faceProtectionEnabled" }}{{- $face = $model.faceProtectionEnabled }}{{- end -}}
 {{- $forward := "none" -}}

@@ -49,10 +49,7 @@
 {{-       fail (printf "model %q %s must be a boolean" $modelName $field) -}}
 {{-     end -}}
 {{-   end -}}
-{{-   $piiEnabled := true -}}
-{{-   if hasKey $model "piiEnabled" -}}
-{{-     $piiEnabled = $model.piiEnabled -}}
-{{-   end -}}
+{{-   $piiEnabled := ne (include "infra-agentgateway.piiMode" $model) "disabled" -}}
 {{-   if hasKey $model "attachmentMode" -}}
 {{-     if not (kindIs "string" $model.attachmentMode) -}}
 {{-       fail (printf "model %q attachmentMode must be a string: block, extract, or passthrough" $modelName) -}}
@@ -96,9 +93,7 @@
 {{- $piiCatalog := dict -}}
 {{- $attachmentModes := dict -}}
 {{- range $model := $models -}}
-{{-   $piiEnabled := true -}}
-{{-   if hasKey $model "piiEnabled" -}}{{- $piiEnabled = $model.piiEnabled -}}{{- end -}}
-{{-   $_ := set $piiCatalog $model.name $piiEnabled -}}
+{{-   $_ := set $piiCatalog $model.name (get (dict "enforce" true "disabled" false "observe" "observe") (include "infra-agentgateway.piiMode" $model)) -}}
 {{-   if hasKey $model "attachmentMode" -}}
 {{-     $_ := set $attachmentModes $model.name $model.attachmentMode -}}
 {{-   end -}}

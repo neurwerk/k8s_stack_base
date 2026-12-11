@@ -180,9 +180,8 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if not $binding.local -}}
 {{- if or (ne $row.provider $binding.provider) (ne (trimSuffix "/" $row.baseURL) (trimSuffix "/" $binding.upstreamURL)) (ne ($row.authSecret | default "") ($binding.authSecret | default "")) }}{{ fail "catalog model provider, upstream and global credential must match its binding" }}{{ end -}}
 {{- else if ne (toJson $row.local) "true" }}{{ fail "self-hosted bindings require catalog models with local:true" }}{{ end -}}
-{{- $model := dict "name" $id "upstreamModel" $row.model "displayName" ($row.label | default $id) "piiEnabled" ($row.piiEnabled | default true) "contentTracingEnabled" ($row.contentTracingEnabled | default false) "attachments" ($row.attachments | default ($binding.attachments | default dict)) -}}
+{{- $model := dict "name" $id "upstreamModel" $row.model "displayName" ($row.label | default $id) "piiMode" (include "infra-agentgateway.piiMode" $row) "contentTracingEnabled" ($row.contentTracingEnabled | default false) "attachments" ($row.attachments | default ($binding.attachments | default dict)) -}}
 {{- if hasKey $row "credentialSources" }}{{ $_ := set $model "credentialSources" $row.credentialSources }}{{ end -}}
-{{- if hasKey $row "piiEnabled" }}{{ $_ := set $model "piiEnabled" $row.piiEnabled }}{{ end -}}
 {{- if hasKey $row "supportsImages" }}{{ $_ := set $model "supportsImages" $row.supportsImages }}{{ end -}}
 {{- $selectedModels = append $selectedModels $model -}}
 {{- end -}}
@@ -190,7 +189,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $models := list -}}{{- $aliases := dict -}}{{- $modelBindings := dict -}}
 {{- range $model := $selectedModels -}}
 {{- range $key, $_ := $model -}}
-{{- $fields := list "name" "upstreamModel" "displayName" "piiEnabled" "contentTracingEnabled" "attachments" "supportsImages" "credentialSources" -}}
+{{- $fields := list "name" "upstreamModel" "displayName" "piiMode" "piiEnabled" "contentTracingEnabled" "attachments" "supportsImages" "credentialSources" -}}
 {{- if $aggregateChat }}{{ $fields = concat $fields (list "upstreamURL" "runtimeSecretRef" "normalizeStreamCreated") }}{{ end -}}
 {{- if not (has $key $fields) }}{{ fail (printf "unsupported binding model field %s" $key) }}{{ end -}}
 {{- end -}}
@@ -204,8 +203,9 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- if hasKey $destinations $name }}{{ fail "each canonical model must belong to exactly one provider/upstream binding" }}{{ end -}}
 {{- $_ := set $destinations $name true -}}
-{{- $normalized := mergeOverwrite (dict "piiEnabled" true "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
-{{- if and $copilot (or (not $normalized.piiEnabled) (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}
+{{- $normalized := mergeOverwrite (dict "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (omit (deepCopy $model) "piiEnabled") -}}
+{{- $_ := set $normalized "piiMode" (include "infra-agentgateway.piiMode" $model) -}}
+{{- if and $copilot (or (eq $normalized.piiMode "disabled") (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}
 {{- if and $copilot $normalized.contentTracingEnabled (not (deepEqual $binding.profiles (list "github-copilot-chat-v1"))) }}{{ fail "Copilot content tracing requires a Chat-only binding" }}{{ end -}}
 {{- $streamFix := $binding.normalizeStreamCreated -}}
 {{- if hasKey $model "normalizeStreamCreated" -}}
@@ -227,9 +227,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- end -}}
 {{- if or (not (kindIs "string" $normalized.displayName)) (empty $normalized.displayName) (gt (len $normalized.displayName) 128) }}{{ fail "binding model displayName must be a nonempty string of at most 128 characters" }}{{ end -}}
-{{- range $flag := list "piiEnabled" "contentTracingEnabled" -}}
-{{- if not (kindIs "bool" (get $normalized $flag)) }}{{ fail "binding model PII/tracing flags must be booleans" }}{{ end -}}
-{{- end -}}
+{{- if not (kindIs "bool" $normalized.contentTracingEnabled) }}{{ fail "binding model tracing flag must be boolean" }}{{ end -}}
 {{- $permissions := list "llm:invoke" (printf "model:%s:invoke" $name) -}}
 {{- range $permission := $permissions -}}
 {{- if not (has $permission $roles) }}{{ fail (printf "binding requires declared AgentGateway role %s" $permission) }}{{ end -}}

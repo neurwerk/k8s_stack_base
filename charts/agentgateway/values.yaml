@@ -177,11 +177,10 @@ mcp-servers:
   # may opt in to a listed target but cannot turn AgentGateway into an arbitrary
   # upstream proxy.
   approvedHosts: []
-  # Each entry accepts piiEnabled and contentTracingEnabled. Omission defaults
-  # both to true. Only an explicit boolean false disables that behavior; tracing
-  # true is compatibility retention, not a privacy-safe default. piiEnabled
-  # false still uses fail-closed extProc and never disables source labels,
-  # auth or routing. Optional sourceClass is an identity label, not a permission:
+  # piiMode defaults to enforce. observe reports text findings without changing
+  # the text; disabled skips text PII. Legacy piiEnabled: true/false selects
+  # enforce/disabled. All modes keep fail-closed extProc, source labels, auth
+  # and routing. Optional sourceClass is an identity label, not a permission:
   # ^MCP_TOOL_[A-Z0-9_]+$, at most 64 characters; omission uses MCP_TOOL_DEFAULT.
   # Static server IDs may be canonical dotted DNS subdomains. Workload-backed IDs
   # must be one DNS label because the exact ID is embedded without an alias in
@@ -268,7 +267,7 @@ guardrails:
       provider: ""
       custom: {}
 
-    # Client models replace matching catalog entries. Set piiEnabled and
+    # Client models replace matching catalog entries. Set piiMode and
     # contentTracingEnabled explicitly; tracing may retain request content.
     # Local and rerouted models require llamacpp.enabled. Attachment modes must
     # match the selected policy version and deployed extProc. No attachment mode
@@ -281,7 +280,7 @@ openrouterCatalog:
   enabled: false
   excludedModels: []
   grantToAccessGroups: false
-  # Catalog rows keep PII enabled.
+  # Catalog rows default to piiMode: enforce.
   models: []
 
 # ── Subchart values (agentgateway Helm chart) ────────────────────────────────
