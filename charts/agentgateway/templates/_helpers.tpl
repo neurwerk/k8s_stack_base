@@ -11,6 +11,17 @@
 {{- printf "mcp-%s-%s" .id .component -}}
 {{- end -}}
 
+{{- define "infra-agentgateway.piiMode" -}}
+{{- if hasKey . "piiMode" -}}
+{{- if hasKey . "piiEnabled" }}{{ fail "select only one of piiMode and legacy piiEnabled" }}{{ end -}}
+{{- if not (has .piiMode (list "enforce" "observe" "disabled")) }}{{ fail "piiMode must be enforce, observe or disabled" }}{{ end -}}
+{{- .piiMode -}}
+{{- else if hasKey . "piiEnabled" -}}
+{{- if not (kindIs "bool" .piiEnabled) }}{{ fail "piiEnabled must be a boolean" }}{{ end -}}
+{{- ternary "enforce" "disabled" .piiEnabled -}}
+{{- else -}}enforce{{- end -}}
+{{- end -}}
+
 {{- define "infra-agentgateway.effectiveModels" -}}
 {{- $catalog := .Values.openrouterCatalog.models | default list -}}
 {{- $exclusions := .Values.openrouterCatalog.excludedModels | default list -}}
@@ -41,7 +52,8 @@
 {{- if .Values.openrouterCatalog.enabled -}}
 {{- range $entry := $catalog -}}
 {{- if and (not (has $entry.upstreamModel $exclusions)) (not (hasKey $clientNames $entry.name)) -}}
-{{- $model := dict "name" $entry.name "provider" "Openrouter" "model" $entry.upstreamModel "baseURL" "https://openrouter.ai/api/v1" "authSecret" "infra-agentgateway-secret" "piiEnabled" true "contentTracingEnabled" true "piiReroute" true -}}
+{{- $mode := include "infra-agentgateway.piiMode" $entry -}}
+{{- $model := dict "name" $entry.name "provider" "Openrouter" "model" $entry.upstreamModel "baseURL" "https://openrouter.ai/api/v1" "authSecret" "infra-agentgateway-secret" "piiMode" $mode "contentTracingEnabled" true "piiReroute" (ne $mode "disabled") -}}
 {{- range $field := list "attachmentMode" "imageForwarding" "faceProtectionEnabled" "attachments" "supportsImages" -}}
 {{- if hasKey $entry $field -}}
 {{- $_ := set $model $field (get $entry $field) -}}

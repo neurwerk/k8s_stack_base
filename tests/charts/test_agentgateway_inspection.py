@@ -797,7 +797,7 @@ class InspectedGatewayTests(unittest.TestCase):
             expression = spec["policies"]["authorization"]["policy"]["matchExpressions"][0]
             self.assertIn(f'.destination_id == "{expected["name"]}"', expression)
             self.assertIn(f'.resolved_model == "{expected["upstreamModel"]}"', expression)
-            self.assertIn(".pii_policy.enabled == true", expression)
+            self.assertIn('.pii_policy == {"enabled":true}', expression)
             self.assertEqual(spec["policies"]["transformations"][0]["field"], "model")
             for parent in spec["parentRefs"]:
                 self.assertEqual(parent["kind"], "HTTPRoute")

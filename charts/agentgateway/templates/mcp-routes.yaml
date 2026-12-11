@@ -10,8 +10,7 @@
 {{- $entry := dict "mode" "api" "prefix" "/mcp" }}
 {{- $context := dict "binding" $binding "entry" $entry "operation" (first $binding.operations) }}
 {{- $authorization := include "infra-agentgateway.routeAuthorization" (dict "root" $ "binding" $binding "entry" $entry) }}
-{{- $piiEnabled := true }}
-{{- if hasKey . "piiEnabled" }}{{- $piiEnabled = .piiEnabled }}{{- end }}
+{{- $piiSelector := get (dict "enforce" true "disabled" false "observe" "observe") .piiMode }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -37,9 +36,8 @@ spec:
           kind: AgentgatewayBackend
 ---
 # Gateway authentication freezes identity; this route owns destination admission.
-# AgentGateway's MCP parser and the
-# fail-closed route extProc own protocol validation; piiEnabled controls PII
-# scanning, never source classification or downstream source enforcement.
+# AgentGateway and fail-closed extProc validate MCP in every destination PII mode.
+# Source classification and downstream source enforcement are independent.
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata:
@@ -80,7 +78,7 @@ spec:
           destination_policy: >-
             {"contract_version": 1, "destination_kind": "mcp",
             "principal_id": metadata.neurwerk_identity.principal_id,
-            "destination_id": {{ .name | toJson }}, "pii_enabled": {{ $piiEnabled }},
+            "destination_id": {{ .name | toJson }}, "pii_enabled": {{ $piiSelector | toJson }},
             "source_class": {{ .sourceClass | default "MCP_TOOL_DEFAULT" | toJson }},
             "content_tracing_enabled": {{ .contentTracingEnabled | default false }}
             {{- if .contextforge }}, "contextforge": true,
