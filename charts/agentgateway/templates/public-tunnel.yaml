@@ -1,6 +1,8 @@
 {{- if .Values.aiGateway.publicPassthrough.enabled }}
 {{- if not .Values.aiGateway.copilotProxy.enabled }}{{ fail "aiGateway.publicPassthrough requires the shared port 3128 listener (aiGateway.copilotProxy.enabled)" }}{{ end }}
-apiVersion: gateway.networking.k8s.io/v1
+{{- /* v1 requires an explicit hostname and rejects a bare wildcard. The served
+       v1alpha2 API permits omitting hostnames to match the listener's TLS traffic. */}}
+apiVersion: gateway.networking.k8s.io/v1alpha2
 kind: TLSRoute
 metadata: {name: public-passthrough, namespace: infra-agentgateway}
 spec:
