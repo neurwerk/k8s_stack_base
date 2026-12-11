@@ -359,8 +359,8 @@ spec:
       appVersion: 0.12.0
     - path: charts/agentgateway-extproc
       name: agentgateway-extproc
-      version: 2.4.6
-      appVersion: 0.27.0
+      version: 2.5.0
+      appVersion: 0.28.0
     - path: charts/cert-manager/approval-policy
       name: infra-cert-manager-approval-policy
       version: 1.2.10
@@ -1011,6 +1011,11 @@ spec:
       - charts/keycloak/realm-config/active-directory/values.yaml
       - charts/keycloak/server/values.yaml
       - charts/postgres/backup/values.yaml
+    - reference: ghcr.io/neurwerk/k8s-stack-tooling:0.23.0@sha256:d7a5e5051f7cfbd67efcf1e6b786870081fb38e4c07377b3bc301af0f31d36cd
+      pinned: true
+      eligibility: included
+      origins:
+      - charts/agentgateway-extproc/values.yaml
     - reference: ghcr.io/stakater/reloader:v1.4.21
       pinned: true
       eligibility: included
@@ -1090,6 +1095,7 @@ spec:
       pinned: true
       eligibility: included
       origins:
+      - charts/agentgateway-extproc/values.yaml
       - charts/openbao/values.yaml
     - reference: quay.io/prometheus-operator/prometheus-config-reloader:v0.94.2@sha256:a1897c67478bc23434534e91ad3855280771196b1daf17144db9dbcb655bef71
       pinned: true

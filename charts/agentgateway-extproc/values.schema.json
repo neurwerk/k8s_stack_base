@@ -2,6 +2,24 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "ingressDebug": {
+      "type": "object",
+      "properties": {
+        "requestCapture": {
+          "type": "object",
+          "required": ["enabled"],
+          "properties": {
+            "enabled": {"type": "boolean"},
+            "expiresAt": {"type": "string"}
+          },
+          "if": {"properties": {"enabled": {"const": true}}},
+          "then": {
+            "required": ["expiresAt"],
+            "properties": {"expiresAt": {"format": "date-time"}}
+          }
+        }
+      }
+    },
     "monitorAgentgatewayExtproc": {
       "type": "object",
       "properties": {

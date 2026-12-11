@@ -1,0 +1,45 @@
+{{- if .Values.ingressDebug.requestCapture.enabled }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: request-capture-bootstrap, namespace: {{ .Release.Namespace }}}
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: request-capture-ca, namespace: {{ .Release.Namespace }}}
+spec:
+  isCA: true
+  commonName: request-capture-ca
+  subject: {organizations: [request-capture]}
+  secretName: request-capture-ca
+  privateKey: {algorithm: ECDSA, size: 256}
+  usages: [cert sign, crl sign]
+  issuerRef: {name: request-capture-bootstrap, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata: {name: request-capture, namespace: {{ .Release.Namespace }}}
+spec:
+  ca: {secretName: request-capture-ca}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: request-capture-processor, namespace: {{ .Release.Namespace }}}
+spec:
+  commonName: request-capture-processor
+  secretName: request-capture-processor-tls
+  privateKey: {algorithm: ECDSA, size: 256}
+  usages: [client auth]
+  issuerRef: {name: request-capture, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: request-capture-receiver, namespace: {{ .Release.Namespace }}}
+spec:
+  dnsNames: [request-capture.{{ .Release.Namespace }}.svc]
+  secretName: request-capture-receiver-tls
+  privateKey: {algorithm: ECDSA, size: 256}
+  usages: [server auth]
+  issuerRef: {name: request-capture, kind: Issuer}
+{{- end }}
