@@ -338,7 +338,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 5.14.0
+      version: 5.15.0
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
@@ -420,7 +420,7 @@ spec:
           sha256: da2d5c126a103b4c1b16a9dc1c168c4332a3687144e88ac070e594f81a0b6578
     - path: charts/fluent-bit
       name: monitor-fluent-bit
-      version: 1.0.15
+      version: 1.1.0
       appVersion: 3.2.8
       dependencyLock:
         digest: sha256:90275c51b97202d8b18e353f33c38e5800924b94be0b21d2adf9a62590334d17

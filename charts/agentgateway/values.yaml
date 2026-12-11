@@ -93,6 +93,14 @@ aiGateway:
   # Empty, omitted, or null approvals deny product access. Approved clients
   # require the agentgateway audience as well as the user's own permissions.
   approvedOidcClients: [] # [{clientId: example-addon, bindings: [example-api]}]
+  # Optional public HTTPS tunnels on the shared port 3128 listener.
+  publicPassthrough:
+    enabled: false
+    warnOnUnknownHosts: true
+    reviewedHosts: []
+    blockedHosts: []
+    # Include installation-owned public address ranges that must never be dialed.
+    blockedCIDRs: []
   copilotProxy:
     enabled: false
     # Accept PROXY v2 exclusively from Traefik instead of exposing a node hostPort.

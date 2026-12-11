@@ -38,7 +38,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if ne $cfg.enabled true }}{{ fail "aiGateway.enabled must be true; the unbound gateway has been removed" }}{{ end -}}
 {{- if $cfg.enabled -}}
 {{- range $key, $_ := $cfg -}}
-{{- if not (has $key (list "enabled" "apiPort" "proxy" "copilotProxy" "approvedOidcClients" "selfHosted")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
+{{- if not (has $key (list "enabled" "apiPort" "proxy" "copilotProxy" "publicPassthrough" "approvedOidcClients" "selfHosted")) }}{{ fail (printf "unknown or removed aiGateway field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- if hasKey .Values "mcp" }}{{ fail "root mcp has been removed; use mcp-servers" }}{{ end -}}
 {{- $entries := list -}}
@@ -115,7 +115,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $copilot := ($routes.copilot | default dict).enabled | default false -}}
 {{- if or $copilot (eq $binding.provider "Copilot") (eq $binding.providerId "github-copilot") -}}
 {{- if or (ne $binding.group "external-subscription-providers") (ne (toJson $sources) `["override"]`) }}{{ fail "Copilot requires an override-only external subscription binding" }}{{ end -}}
-{{- if not (and $copilot $cfg.copilotProxy.enabled (eq $binding.provider "Copilot") (eq $binding.providerId "github-copilot") (not $binding.api) (not $binding.inspect) (not $binding.authSecret)) }}{{ fail "Copilot requires its dedicated proxy and caller credentials" }}{{ end -}}
+{{- if not (and $copilot $cfg.copilotProxy.enabled (eq $binding.provider "Copilot") (eq $binding.providerId "github-copilot") (not $binding.api) (not $binding.inspect) (not $binding.authSecret)) }}{{ fail "Copilot requires its inspected route on the shared proxy and caller credentials" }}{{ end -}}
 {{- $_ := set $binding "copilot" true -}}
 {{- end -}}
 {{- if hasKey $routes.api "path" }}{{ $_ := set $binding "apiPath" $routes.api.path }}{{ end -}}
