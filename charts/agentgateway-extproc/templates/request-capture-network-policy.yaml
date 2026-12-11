@@ -16,6 +16,12 @@ spec:
   podSelector: {matchLabels: {app.kubernetes.io/name: request-capture}}
   policyTypes: [Ingress, Egress]
   ingress:
+    {{- if .Values.ingressDebug.requestCapture.connectDiscovery }}
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{port: 8443, protocol: TCP}]
+    {{- end }}
     - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: monitor-agentgateway-extproc}}}]
       ports: [{port: 8443, protocol: TCP}]
   egress:

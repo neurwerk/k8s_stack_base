@@ -1,4 +1,5 @@
-{{- if (((.Values.ingressDebug | default dict).requestCapture | default dict).enabled) }}
+{{- $capture := ((.Values.ingressDebug | default dict).requestCapture | default dict) }}
+{{- if or $capture.enabled $capture.readerSubject }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: request-capture-writer, namespace: {{ .Release.Namespace }}}

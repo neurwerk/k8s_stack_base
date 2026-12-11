@@ -20,7 +20,7 @@ ingressDebug:
   requestCapture:
     enabled: false
     expiresAt: ""
-    receiverImage: ghcr.io/neurwerk/k8s-stack-tooling:0.23.0@sha256:d7a5e5051f7cfbd67efcf1e6b786870081fb38e4c07377b3bc301af0f31d36cd
+    receiverImage: ghcr.io/neurwerk/k8s-stack-tooling:0.24.0@sha256:c3f8636942ddeec5e52363ba0f8049027fda0f7fde2e4d111e3216ca5d9a6d48
     loginImage: quay.io/openbao/openbao:2.6.1
 
 aiGateway:

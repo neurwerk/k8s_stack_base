@@ -1,0 +1,77 @@
+{{- $cfg := .Values.ingressDebug.requestCapture -}}
+{{- if and $cfg.enabled $cfg.connectDiscovery -}}
+{{- if not $cfg.connectClusterUID }}{{ fail "CONNECT discovery requires connectClusterUID in client values" }}{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: request-capture-connect, namespace: {{ .Release.Namespace }}}
+spec:
+  commonName: request-capture-connect
+  duration: 1h
+  renewBefore: 15m
+  secretName: request-capture-connect-tls
+  privateKey: {algorithm: ECDSA, size: 256}
+  usages: [client auth]
+  issuerRef: {name: request-capture, kind: Issuer}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: request-capture-connect-delivery, namespace: kube-system}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: request-capture-connect-delivery, namespace: {{ .Release.Namespace }}}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [request-capture-connect-tls]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: request-capture-connect-delivery, namespace: {{ .Release.Namespace }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: request-capture-connect-delivery}
+subjects:
+  - {kind: ServiceAccount, name: request-capture-connect-delivery, namespace: kube-system}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: request-capture-connect-delivery, namespace: kube-system}
+rules:
+  - apiGroups: [""]
+    resources: [serviceaccounts/token]
+    resourceNames: [request-capture-connect-delivery]
+    verbs: [create]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: request-capture-connect-delivery, namespace: kube-system}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: request-capture-connect-delivery}
+subjects:
+  - {kind: ServiceAccount, name: infra-external-secrets, namespace: infra-external-secrets}
+---
+apiVersion: external-secrets.io/v1
+kind: SecretStore
+metadata: {name: request-capture-connect, namespace: kube-system}
+spec:
+  provider:
+    kubernetes:
+      remoteNamespace: {{ .Release.Namespace }}
+      server:
+        caProvider: {type: ConfigMap, name: kube-root-ca.crt, key: ca.crt}
+      auth:
+        serviceAccount: {name: request-capture-connect-delivery}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata: {name: request-capture-connect-tls, namespace: kube-system}
+spec:
+  refreshInterval: 10s
+  secretStoreRef: {name: request-capture-connect, kind: SecretStore}
+  target: {name: request-capture-connect-tls, creationPolicy: Owner}
+  data:
+    {{- range $field := list "ca.crt" "tls.crt" "tls.key" }}
+    - secretKey: {{ $field }}
+      remoteRef: {key: request-capture-connect-tls, property: {{ $field }}}
+    {{- end }}
+{{- end }}
