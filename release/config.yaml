@@ -125,6 +125,15 @@ packages:
     - name: k8s-stack-tooling
       version: 0.18.3
       source: https://redirect.github.com/neurwerk/k8s_stack_tooling/releases/tag/v0.18.3
+  - path: releases/keycloak/request-capture-reader
+    status: included
+    reason: Optional public workstation login for the individual capture reader; requires explicit client approval.
+    chartPrefixes:
+    - charts/keycloak/addon-oidc
+    prerequisites:
+    - name: openbao-stack-setup
+      version: 0.8.22
+      source: https://redirect.github.com/neurwerk/k8s_stack_tooling/releases/tag/stack-setup-v0.8.22
   - path: releases/keycloak/active-directory
     status: included
     reason: Optional Active Directory federation; existing installations require a reviewed single-owner

@@ -8,7 +8,13 @@
 {{- if or (has $a.clientId $reserved) (and (not (empty .Values.authKeycloak.studioClientId)) (eq $a.clientId .Values.authKeycloak.studioClientId)) }}{{ fail "reserved authentication client ID" }}{{ end -}}
 {{- if ne .Release.Namespace "auth-keycloak" }}{{ fail "addon-oidc must run in auth-keycloak" }}{{ end -}}
 {{- if or (empty $a.clientId) (ne $a.clientId $approval.clientId) }}{{ fail "clientApproval must explicitly approve the authentication clientId" }}{{ end -}}
-{{- if or (empty $a.redirectUris) (empty $a.webOrigins) (empty $a.realmRoles) }}{{ fail "authentication requires redirectUris, webOrigins and realmRoles" }}{{ end -}}
+{{- if eq $a.clientId "request-capture-reader" -}}
+{{- $callback := list "http://127.0.0.1/callback" -}}
+{{- if not (and (eq $a.clientType "public") (eq $a.mode "login-only") (not $a.userTokenForwarding) (deepEqual $a.redirectUris $callback) (deepEqual $approval.redirectUris $callback)) }}{{ fail "capture reader requires an explicitly approved public loopback login" }}{{ end -}}
+{{- range $field := list "webOrigins" "realmRoles" "audiences" "gatewayPermissions" "postLogoutRedirectUris" -}}
+{{- if or (index $a $field) (index $approval $field) }}{{ fail (printf "capture reader must not configure %s" $field) }}{{ end -}}
+{{- end -}}
+{{- else if or (empty $a.redirectUris) (empty $a.webOrigins) (empty $a.realmRoles) }}{{ fail "authentication requires redirectUris, webOrigins and realmRoles" }}{{ end -}}
 {{- range $field := list "redirectUris" "webOrigins" "gatewayPermissions" -}}
 {{- range index $a $field -}}
 {{- $allowed := index $approval $field -}}
@@ -51,6 +57,7 @@
 {{- if not (regexMatch "^ghcr.io/neurwerk/k8s-stack-tooling:[0-9]+\\.[0-9]+\\.[0-9]+@sha256:[a-f0-9]{64}$" $image) }}{{ fail "enable only with an explicitly published immutable tooling image" }}{{ end -}}
 {{- $version := index (splitList "@" (trimPrefix "ghcr.io/neurwerk/k8s-stack-tooling:" $image)) 0 -}}
 {{- if not (semverCompare ">=0.11.1" $version) }}{{ fail "addon-oidc requires tooling >=0.11.1" }}{{ end -}}
+{{- if and (eq .Values.authentication.clientId "request-capture-reader") (not (semverCompare ">=0.24.1" $version)) }}{{ fail "role-free capture reader requires tooling >=0.24.1" }}{{ end -}}
 {{- if and (eq (.Values.authentication.clientType | default "confidential") "public") (not (semverCompare ">=0.20.0" $version)) }}{{ fail "public authentication requires tooling >=0.20.0 with mandatory PKCE S256" }}{{ end -}}
 {{- if and (has "http://127.0.0.1/callback" (concat .Values.authentication.redirectUris .Values.clientApproval.redirectUris)) (not (semverCompare ">=0.22.3" $version)) }}{{ fail "native loopback redirects require tooling >=0.22.3" }}{{ end -}}
 {{- if and (hasKey .Values.authentication "postLogoutRedirectUris") (not (semverCompare ">=0.13.6" $version)) }}{{ fail "explicit postLogoutRedirectUris require tooling >=0.13.6" }}{{ end -}}

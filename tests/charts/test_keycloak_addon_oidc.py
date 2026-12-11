@@ -37,6 +37,35 @@ def configuration(client="example-addon"):
 
 
 class AddonOidcTests(unittest.TestCase):
+    def test_capture_reader_package_has_only_an_approved_native_login(self):
+        release = ROOT / "releases/keycloak/request-capture-reader/reader.yaml"
+        values = yaml.safe_load(release.read_text())["spec"]["values"]
+        approval = {
+            "clientId": "request-capture-reader", "clientType": "public",
+            "redirectUris": ["http://127.0.0.1/callback"],
+        }
+        values.update(enabled=True, clientApproval=approval,
+                      authKeycloak={"realm": "example", "adminUser": "setup-admin"})
+        def reader(check=True):
+            return render(CHART, values, namespace="auth-keycloak", value_files=(), check=check)
+
+        container = resource(reader(), "Job")["spec"]["template"]["spec"]["containers"][0]
+        env = {e["name"]: e.get("value") for e in container["env"]}
+        self.assertEqual(env["KC_CLIENT_TYPE"], "public")
+        self.assertEqual(json.loads(env["KC_REDIRECT_URIS"]), approval["redirectUris"])
+        self.assertNotIn("KC_CLIENT_SECRET", env)
+        for field in ("KC_REALM_ROLE_SCOPE", "KC_CLIENT_AUDIENCES", "KC_GATEWAY_ROLE_SCOPE", "KC_WEB_ORIGINS"):
+            self.assertEqual(json.loads(env[field]), [])
+        published_image = values["k8sTools"]["image"]
+        values["k8sTools"]["image"] = TEST_ONLY_UNPUBLISHED_IMAGE.replace("0.11.1", "0.24.0")
+        self.assertIn("role-free capture reader requires tooling", reader(check=False).stderr)
+        values["k8sTools"]["image"] = published_image
+        values["authentication"]["realmRoles"] = approval["realmRoles"] = ["studio-user"]
+        self.assertIn("must not configure realmRoles", reader(check=False).stderr)
+        del values["authentication"]["realmRoles"], approval["realmRoles"]
+        values["authentication"]["clientId"] = approval["clientId"] = "other-addon"
+        self.assertIn("requires redirectUris, webOrigins and realmRoles", reader(check=False).stderr)
+
     def test_native_callback_schema_requires_explicit_public_redirect(self):
         chart = ROOT / "charts" / CHART
         validator = jsonschema.Draft7Validator(json.loads((chart / "values.schema.json").read_text()))
