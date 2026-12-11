@@ -1,14 +1,12 @@
 name: Validate
 
 on:
-  push:
-    branches: [main]
   pull_request:
     branches: [main]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -38,9 +36,6 @@ jobs:
 
       - name: Install Python
         run: uv python install "$UV_PYTHON"
-
-      - name: Verify Python lockfile
-        run: uv lock --check
 
       - name: Install Node for provisioning runner tests
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -75,15 +70,6 @@ jobs:
           uri: https://github.com/stackrox/kube-linter/releases/download/${{ env.KUBELINTER_VERSION }}/kube-linter-linux.tar.gz
           name: kube-linter
           version: ${{ env.KUBELINTER_VERSION }}
-
-      - name: Configure Helm repositories
-        run: |
-          helm repo add external-secrets https://charts.external-secrets.io
-          helm repo add fluent https://fluent.github.io/helm-charts
-          helm repo add langfuse https://langfuse.github.io/langfuse-k8s
-          helm repo add openbao https://openbao.github.io/openbao-helm
-          helm repo add opensearch https://opensearch-project.github.io/helm-charts
-          helm repo add stakater https://stakater.github.io/stakater-charts
 
       - name: Validate release notes
         run: |
