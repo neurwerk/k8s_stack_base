@@ -1,0 +1,38 @@
+{{- if (((.Values.ingressDebug | default dict).requestCapture | default dict).enabled) }}
+{{- range $component := list "ca" "processor" "receiver" }}
+---
+apiVersion: policy.cert-manager.io/v1alpha1
+kind: CertificateRequestPolicy
+metadata:
+  name: cert-manager-request-capture-{{ $component }}
+  labels:
+    {{- include "cert-manager-approval-policy.labels" $ | nindent 4 }}
+spec:
+  allowed:
+    {{- if eq $component "receiver" }}
+    dnsNames:
+      values: [request-capture.monitor-agentgateway-extproc.svc]
+      required: true
+    {{- else }}
+    commonName:
+      value: request-capture-{{ $component }}
+      required: true
+    {{- end }}
+    isCA: {{ eq $component "ca" }}
+    {{- if eq $component "ca" }}
+    usages: [cert sign, crl sign]
+    {{- else }}
+    usages: [{{ ternary "client auth" "server auth" (eq $component "processor") }}]
+    {{- end }}
+  constraints:
+    minDuration: 2160h
+    maxDuration: 2160h
+    privateKey: {algorithm: ECDSA, minSize: 256, maxSize: 256}
+  selector:
+    issuerRef:
+      group: cert-manager.io
+      kind: Issuer
+      name: {{ ternary "request-capture-bootstrap" "request-capture" (eq $component "ca") }}
+    namespace: {matchNames: [monitor-agentgateway-extproc]}
+{{- end }}
+{{- end }}

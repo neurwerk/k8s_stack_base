@@ -363,7 +363,7 @@ spec:
       appVersion: 0.28.0
     - path: charts/cert-manager/approval-policy
       name: infra-cert-manager-approval-policy
-      version: 1.2.10
+      version: 1.2.11
     - path: charts/cert-manager/approver-policy
       name: infra-cert-manager-approver-policy
       version: 1.0.0

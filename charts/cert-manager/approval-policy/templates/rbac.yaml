@@ -9,6 +9,11 @@ rules:
     resources: [certificaterequestpolicies]
     verbs: [use]
     resourceNames:
+      {{- if (((.Values.ingressDebug | default dict).requestCapture | default dict).enabled) }}
+      - cert-manager-request-capture-ca
+      - cert-manager-request-capture-processor
+      - cert-manager-request-capture-receiver
+      {{- end }}
       {{- if .Values.agentgateway.inspection.enabled }}
       {{- range $id := .Values.agentgateway.inspection.rootIds }}
       - cert-manager-agentgateway-inspection-root-{{ $id }}
