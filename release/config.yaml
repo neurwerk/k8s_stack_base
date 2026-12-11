@@ -1,9 +1,8 @@
 version: 0.3.48
-releaseDate: '2026-12-09'
-summary: Update addon-oidc to 0.2.6. Public clients using PKCE S256 can request the exact client-approved
-  redirect http://127.0.0.1/callback with k8s-stack-tooling 0.22.3 or newer. AgentGateway chart 5.13.4
-  rejects bindings whose profiles require different provider credential headers; split those profiles
-  into separate bindings before upgrading.
+releaseDate: '2026-12-11'
+summary: Add per-destination PII observation, OVH DeepSeek streaming and tool support, native Copilot
+  Chat updates, request capture and Studio updates. Include the OIDC loopback callback fix and AgentGateway
+  credential header validation.
 helmOutputs:
   releases/keycloak/server.yaml:
   - kind: Secret
@@ -337,8 +336,39 @@ exceptions:
     before dropping back to UID 1000.
 provenance:
   previousTag: v0.3.47
-  includedThrough: d20ff4bc2ae6fd28341f9a48ef2fa55f58dc6127
+  includedThrough: dd0177b93638b4c0317331b9525f7921452f89d8
   commits:
   - 9f63203cfefdfeec313044fd7e3648ef4889adb4
   - d20ff4bc2ae6fd28341f9a48ef2fa55f58dc6127
-  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.47...d20ff4bc2ae6fd28341f9a48ef2fa55f58dc6127
+  - 90a25f79fc9a2edf64df81785ed8e29c3214616a
+  - 132ce61afe2d2cbe7c70310b0e81df4425ef4286
+  - d2a5da54ed9d8ff765748db527c47fff7b920942
+  - 9ef4ad5fbdca1bc40c899ec7708bd8301654dbc9
+  - 03d6fa17e03ae1402235fb0c674c61be2b4c38ed
+  - d676fad15e355509cc452aea2bcad9b8c59a7939
+  - cea6a400a5656a8339aeb2215e66e60ae50d0811
+  - 004a9f74b2ff0c06c99b1f8005b9a8adc94860aa
+  - c32d7f71f2b43ca6de76737fc038344d40338732
+  - 72cc341a9b64c8f007f8f2c593a3c7843ab5a11a
+  - a7b49c7c0f70a085d4520ee1b3857edfe1824312
+  - c1a2217c13b18d44ec94e3ebec8d8cff7887222e
+  - daf371384ddb185f6dd4717fe5f6fcc52660ec5f
+  - 93e988b30da389ec3afa75e0c339a97786c93875
+  - f76f5672ee3e447fe76acf3ca04a811aa89c2ff3
+  - 3a9db7e07d9048e91988ae9bec3b3b69eff3d827
+  - 49ec109d6bd4f301c8a3b978d0bbbdf949f94b9b
+  - c589ac6ba75c52ea4cb416760946ddd2567d73e0
+  - a2067271f832a31f05c5c95b1ac4af8a5a0b8616
+  - 38b92b6f64186396f14e75b5f6689b591b25f491
+  - dd60e7a11f681ed7f1948829713f4f5f4da24661
+  - 52f9a744b31fbfdceeb00bca25899e4e4fcec146
+  - 83ee963971ce222c08dda97d0ba5d15a16bf76ff
+  - 93f7c0c0f67a10ecbf054782b849310ad2353b05
+  - 43b45035e7844ba60eed25d373c99a2f0b154d01
+  - a409f4d3a9838ca312d30379d6835648faa038cc
+  - 4c9d0a5dac1f43d0f71ac77293e43bc1a79f8f68
+  - cad65afa47fdf4fd77df14ce266455532d6cc55f
+  - 7b03d9d7647b2c82c36b6e1c6d00bc8243881a5c
+  - 0782418f3f3333d74619e31e276add32e167ddc8
+  - dd0177b93638b4c0317331b9525f7921452f89d8
+  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.47...dd0177b93638b4c0317331b9525f7921452f89d8
