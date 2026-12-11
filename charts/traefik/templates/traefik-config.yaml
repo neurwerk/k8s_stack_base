@@ -30,6 +30,13 @@ spec:
     updateStrategy:
       type: Recreate
 
+    {{- if ((.Values.ingressDebug | default dict).requestCapture | default dict).connectClusterUID }}
+    deployment:
+      additionalVolumes:
+        - name: request-capture-connect-tls
+          secret: {secretName: request-capture-connect-tls, optional: true, defaultMode: 0400}
+    {{- end }}
+
     # ── Ports ────────────────────────────────────────────────────────────────
     ports:
       web:

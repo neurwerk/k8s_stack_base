@@ -10,6 +10,7 @@ kind: Certificate
 metadata: {name: request-capture-ca, namespace: {{ .Release.Namespace }}}
 spec:
   isCA: true
+  duration: 2160h
   commonName: request-capture-ca
   secretName: request-capture-ca
   privateKey: {algorithm: ECDSA, size: 256}
@@ -27,6 +28,7 @@ kind: Certificate
 metadata: {name: request-capture-processor, namespace: {{ .Release.Namespace }}}
 spec:
   commonName: request-capture-processor
+  duration: 2160h
   secretName: request-capture-processor-tls
   privateKey: {algorithm: ECDSA, size: 256}
   usages: [client auth]
@@ -37,6 +39,7 @@ kind: Certificate
 metadata: {name: request-capture-receiver, namespace: {{ .Release.Namespace }}}
 spec:
   dnsNames: [request-capture.{{ .Release.Namespace }}.svc]
+  duration: 2160h
   secretName: request-capture-receiver-tls
   privateKey: {algorithm: ECDSA, size: 256}
   usages: [server auth]

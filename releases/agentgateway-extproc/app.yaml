@@ -7,10 +7,12 @@ spec:
   releaseName: monitor-agentgateway-extproc
   interval: 5m
   install:
+    disableWaitForJobs: true
     strategy:
       name: RetryOnFailure
       retryInterval: 1m
   upgrade:
+    disableWaitForJobs: true
     strategy:
       name: RetryOnFailure
       retryInterval: 1m
@@ -47,3 +49,7 @@ spec:
     - kind: ConfigMap
       name: agentgateway-extproc-product-values
       valuesKey: values.yaml
+    - kind: ConfigMap
+      name: request-capture-session
+      valuesKey: values.yaml
+      optional: true

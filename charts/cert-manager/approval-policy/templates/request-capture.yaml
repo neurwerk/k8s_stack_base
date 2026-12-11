@@ -1,5 +1,8 @@
-{{- if (((.Values.ingressDebug | default dict).requestCapture | default dict).enabled) }}
-{{- range $component := list "ca" "processor" "receiver" }}
+{{- $capture := ((.Values.ingressDebug | default dict).requestCapture | default dict) }}
+{{- if or $capture.enabled $capture.readerSubject $capture.connectClusterUID }}
+{{- $components := list "ca" "processor" "receiver" }}
+{{- if $capture.connectClusterUID }}{{- $components = append $components "connect" }}{{- end }}
+{{- range $component := $components }}
 ---
 apiVersion: policy.cert-manager.io/v1alpha1
 kind: CertificateRequestPolicy
@@ -22,11 +25,11 @@ spec:
     {{- if eq $component "ca" }}
     usages: [cert sign, crl sign]
     {{- else }}
-    usages: [{{ ternary "client auth" "server auth" (eq $component "processor") }}]
+    usages: [{{ ternary "server auth" "client auth" (eq $component "receiver") }}]
     {{- end }}
   constraints:
-    minDuration: 2160h
-    maxDuration: 2160h
+    minDuration: {{ ternary "1h" "2160h" (eq $component "connect") }}
+    maxDuration: {{ ternary "1h" "2160h" (eq $component "connect") }}
     privateKey: {algorithm: ECDSA, minSize: 256, maxSize: 256}
   selector:
     issuerRef:

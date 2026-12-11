@@ -66,7 +66,7 @@ spec:
               export BAO_TOKEN
               request-capture-receive --listen 0.0.0.0 --expires-at "$EXPIRES" \
                 --cert /tls/tls.crt --key /tls/tls.key --producer-ca /tls/ca.crt \
-                --output /capture/session.sealed
+                --stop-file /capture/stop --output /capture/session.sealed
               unset BAO_TOKEN
               # Keep the sealed file available for retrieval after the receiver closes.
               sleep 900
