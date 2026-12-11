@@ -11,3 +11,17 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: request-capture}}
       ports: [{port: 8200, protocol: TCP}]
 {{- end }}
+{{- if (((.Values.ingressDebug | default dict).requestCapture | default dict).readerSubject) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: request-capture-reader-oidc-egress, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: infra-openbao}}
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik, app.kubernetes.io/instance: traefik-kube-system}}
+      ports: [{port: 443, protocol: TCP}]
+{{- end }}
