@@ -1,12 +1,24 @@
 {{- $cfg := .Values.aiGateway.copilotProxy }}
+{{- $https := .Values.aiGateway.proxy }}
 {{- if $cfg.enabled }}
+{{- $ingress := "destination.port == 3128" }}
+{{- if $https.enabled }}
+{{- $ingress = printf `(%s || (has(destination.hostname) && destination.hostname == %s))` $ingress ($https.hostname | toJson) }}
+{{- end }}
 {{- $traceChat := false }}
+{{- $inspectedBindings := list }}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- if $binding.inspect }}{{ $inspectedBindings = append $inspectedBindings $binding.id }}{{ end }}
 {{- if $binding.copilot }}
 {{- range $binding.models }}{{ if .contentTracingEnabled }}{{ $traceChat = true }}{{ end }}{{ end }}
 {{- end }}
 {{- end }}
 {{- $name := "copilot-forward-proxy" }}
+{{- $tracing := .Values.infraAgentgatewayWrapper.tracing }}
+{{- $traceInspection := and $inspectedBindings $tracing }}
+{{- $inspected := printf `has(metadata.neurwerk_admission) && metadata.neurwerk_admission.binding_id in %s` ($inspectedBindings | toJson) }}
+{{- $scanned := `extproc["neurwerk.request_context"].with(c, c.request_text_inspection == "scanned" && c.request_id == metadata.neurwerk_admission.request_id && c.dispatch_binding_id == metadata.neurwerk_admission.binding_id && c.dispatch_destination_id == c.destination_id)` }}
+{{- $content := printf `has(metadata.neurwerk_admission) && (%s) && extproc["neurwerk.request_context"].content_tracing_enabled` $scanned }}
 {{- $signer := required "copilotProxy requires aiGateway.proxy.signerSecretName" .Values.aiGateway.proxy.signerSecretName }}
 {{- if or (empty $cfg.hostname) (empty $cfg.allowedSourceCIDRs) }}{{ fail "the shared port 3128 listener requires hostname and allowedSourceCIDRs" }}{{ end }}
 {{- if and (empty $cfg.inferenceHosts) (not .Values.aiGateway.publicPassthrough.enabled) }}{{ fail "copilotProxy requires inferenceHosts when public passthrough is disabled" }}{{ end }}
@@ -80,45 +92,56 @@ spec:
         database:
           {{- include "infra-agentgateway.databaseLogging" 2 | nindent 10 }}
       enableIpv6: false
-      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-api-key, x-goog-api-key, api-key, cookie, set-cookie]
+      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-neurwerk-credential-mode, x-api-key, x-goog-api-key, api-key, cookie, set-cookie]
     # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
     # Gate the TCP peer first. The only reachable backend is our loopback socket.
     frontendPolicies:
-      {{- if $traceChat }}
+      {{- if and $inspectedBindings .Values.guardrails.llmPolicyEngine.enabled }}
+      http:
+        maxBufferSize: {{ include "infra-agentgateway.inspectionBufferSize" . }}
+      {{- end }}
+      {{- if or $traceChat $traceInspection }}
       tracing:
-        host: monitor-langfuse-otel-collector-service.monitor-langfuse.svc.cluster.local:4317
-        protocol: grpc
+        host: {{ if $traceInspection }}{{ (urlParse $tracing.otlpEndpoint).host | quote }}{{ else }}monitor-langfuse-otel-collector-service.monitor-langfuse.svc.cluster.local:4317{{ end }}
+        protocol: {{ if $traceInspection }}{{ $tracing.otlpProtocol }}{{ else }}grpc{{ end }}
         resources:
           service.name: '"copilot-forward-proxy"'
-        randomSampling: true
+        randomSampling: {{ if $traceInspection }}{{ printf "(%s) ? (%v) : true" $inspected $tracing.randomSampling | quote }}{{ else }}true{{ end }}
         filter: >-
+          {{- if $traceInspection }}
+          ({{ $inspected }}) ||
+          {{- end }}
           has(metadata.neurwerk_admission) && metadata.neurwerk_admission.protocol_profile == "github-copilot-chat-v1" &&
           metadata.neurwerk_admission.provider_id == "github-copilot" && has(proxy.upstreamDuration) &&
           !has(proxy.error) && response.code == 200 &&
-          extproc["neurwerk.request_context"].with(c, c.content_tracing_enabled && c.request_text_inspection == "scanned" &&
-            c.request_id == metadata.neurwerk_admission.request_id && c.dispatch_binding_id == metadata.neurwerk_admission.binding_id &&
-            c.dispatch_destination_id == c.destination_id)
+          ({{ $content }})
         remove: [http.path, http.host, url.full, url.path, url.query, error, reason, src.addr, client.address, src.identity, server.address, tls.sni, gen_ai.response.id, gen_ai.response.model]
         attributes:
           span.name: '"chat"'
           langfuse.user.id: 'metadata.neurwerk_admission.principal_id'
-          {{- include "infra-agentgateway.modelTraceAttributes" (dict "root" .) | nindent 10 }}
+          {{- include "infra-agentgateway.modelTraceAttributes" (dict "root" . "contentCondition" $content) | nindent 10 }}
       {{- end }}
       accessLog:
         filter: >-
+          {{- if $inspectedBindings }}
+          ({{ $inspected }}) ||
+          {{- end }}
           has(metadata.neurwerk_admission) && metadata.neurwerk_admission.provider_id == "github-copilot" &&
           metadata.neurwerk_admission.protocol_profile in ["github-copilot-chat-v1", "github-copilot-responses-v1"] &&
           has(proxy.upstreamDuration) && !has(proxy.error) &&
-          extproc["neurwerk.request_context"].with(c, c.request_id == metadata.neurwerk_admission.request_id &&
-            c.request_text_inspection == "scanned" && c.dispatch_binding_id == metadata.neurwerk_admission.binding_id &&
-            c.dispatch_destination_id == c.destination_id)
+          ({{ $scanned }})
         remove: [http.path, http.host, tls.sni, error, reason, src.addr, src.identity, trace.id, span.id]
+        {{- if $inspectedBindings }}
+        add:
+          {{- include "infra-agentgateway.aiTelemetry" . | nindent 10 }}
+        {{- end }}
         database:
           {{- include "infra-agentgateway.modelUsageDatabase" . | nindent 10 }}
       networkAuthorization:
         rules:
           - >-
-            (destination.port == 3128 && {{ $cfg.allowedSourceCIDRs | toJson }}.exists(c, cidr(c).containsIP({{ ternary "source.address" "source.rawAddress" $cfg.traefikIngress }}))) ||
+            ({{ $ingress }} &&
+            {{ $cfg.allowedSourceCIDRs | toJson }}.exists(c, cidr(c).containsIP({{ ternary "source.address" "source.rawAddress" (or $cfg.traefikIngress $https.enabled) }}))) ||
             (destination.port == 443 && cidr("127.0.0.1/32").containsIP(source.rawAddress)
             {{- if $.Values.aiGateway.publicPassthrough.enabled }}
             && (!has(destination.hostname) || destination.hostname.with(h,
@@ -144,6 +167,17 @@ spec:
       port: 3128
       protocol: TCP
       allowedRoutes: {namespaces: {from: Same}, kinds: [{group: gateway.networking.k8s.io, kind: TCPRoute}]}
+    {{- if $https.enabled }}
+    - name: forward-proxy
+      port: {{ $https.port }}
+      protocol: TLS
+      hostname: {{ $https.hostname | quote }}
+      tls:
+        mode: Terminate
+        certificateRefs: [{kind: Secret, name: {{ $https.tlsSecretName | quote }}}]
+      allowedRoutes: {namespaces: {from: Same}, kinds: [{group: gateway.networking.k8s.io, kind: TCPRoute}]}
+    {{- include "infra-agentgateway.providerInspectionListeners" . | nindent 4 }}
+    {{- end }}
     {{- if $.Values.aiGateway.publicPassthrough.enabled }}
     - name: public-passthrough
       port: 443
@@ -173,7 +207,11 @@ apiVersion: gateway.networking.k8s.io/v1
 kind: TCPRoute
 metadata: {name: copilot-connect, namespace: infra-agentgateway}
 spec:
-  parentRefs: [{name: {{ $name }}, sectionName: ingress}]
+  parentRefs:
+    - {name: {{ $name }}, sectionName: ingress}
+    {{- if $https.enabled }}
+    - {name: {{ $name }}, sectionName: forward-proxy}
+    {{- end }}
   rules:
     - backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: copilot-connect}]
 ---
@@ -190,13 +228,19 @@ spec:
   targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }}, port: 3129}]
   frontend:
     connect: {mode: Tunnel}
-{{- if $cfg.traefikIngress }}
+{{- if or $cfg.traefikIngress $https.enabled }}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: copilot-ingress, namespace: infra-agentgateway}
 spec:
-  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }}, port: 3128}]
+  targetRefs:
+    {{- if $cfg.traefikIngress }}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }}, port: 3128}
+    {{- end }}
+    {{- if $https.enabled }}
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: {{ $name }}, port: {{ $https.port }}}
+    {{- end }}
   frontend:
     proxyProtocol: {mode: Strict, version: V2}
 {{- end }}
@@ -209,6 +253,11 @@ spec:
     matchLabels: {gateway.networking.k8s.io/gateway-name: {{ $name }}}
   policyTypes: [Ingress]
   ingress:
+    {{- if $https.enabled }}
+    - ports: [{port: {{ $https.port }}, protocol: TCP}]
+      from:
+        {{- toYaml $https.ingressPeers | nindent 8 }}
+    {{- end }}
     - ports: [{port: 3128, protocol: TCP}]
       from:
         {{- if $cfg.traefikIngress }}

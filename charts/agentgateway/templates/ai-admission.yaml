@@ -8,7 +8,7 @@
 {{- if $binding.api }}{{ $apiBindings = append $apiBindings $binding }}{{ end }}
 {{- range $binding.apiEntries }}{{ $apiEntries = append $apiEntries (merge (deepCopy .) (dict "credentialHeader" $binding.credentialHeader)) }}{{ end }}
 {{- if $binding.inspect }}
-{{- $listeners = append $listeners (dict "name" (printf "inspect-%s" $binding.id) "mode" "forward_proxy" "host" $binding.host "entries" (list (dict "prefix" "/" "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" $binding.credentialHeader))) }}
+{{- $listeners = append $listeners (dict "name" (printf "inspect-%s" $binding.id) "gateway" (include "infra-agentgateway.inspectionGateway" $) "mode" "forward_proxy" "host" $binding.host "entries" (list (dict "prefix" "/" "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" $binding.credentialHeader))) }}
 {{- end }}
 {{- end }}
 {{- if .Values.aiGateway.copilotProxy.enabled }}

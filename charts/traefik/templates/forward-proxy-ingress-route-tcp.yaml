@@ -16,6 +16,9 @@ spec:
       services:
         - name: infra-agentgateway-forward-proxy
           port: {{ .Values.aiGateway.proxy.port }}
+          {{- if .Values.aiGateway.copilotProxy.enabled }}
+          proxyProtocol: {version: 2}
+          {{- end }}
   tls:
     passthrough: true
 {{- end }}
