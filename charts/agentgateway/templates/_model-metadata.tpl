@@ -22,7 +22,8 @@ Keep the actual expression bounded, not the expanded runtime metadata map. */}}
 
 {{- define "infra-agentgateway.destinationPolicyExpression" -}}
 {{- $pii := dict -}}
-{{- range .models }}{{ $_ := set $pii .name .piiEnabled }}{{ end -}}
+{{- $selectors := dict "enforce" true "disabled" false "observe" "observe" -}}
+{{- range .models }}{{ $_ := set $pii .name (get $selectors .piiMode) }}{{ end -}}
 {{- $inner := merge (dict "contract_version" "4.1" "destination_kind" "model" "models" $pii) (deepCopy .attachmentPolicy) -}}
 {{- $literal := printf `%s.merge({"principal_id": metadata.neurwerk_identity.principal_id, "credential_context_version": metadata.neurwerk_identity.credential_context_version, "credential_id": metadata.neurwerk_identity.credential_id, "credential_kind": metadata.neurwerk_identity.credential_kind})` (toJson $inner) -}}
 {{- if le (len $literal) 16384 -}}
@@ -31,7 +32,7 @@ Keep the actual expression bounded, not the expanded runtime metadata map. */}}
 {{- $fields := keys (omit .attachmentPolicy "pdf_modes" "pdf_max_rendered_pages") | sortAlpha -}}
 {{- $rows := dict -}}
 {{- range $model := .models -}}
-{{- $row := list $model.piiEnabled -}}
+{{- $row := list (get $pii $model.name) -}}
 {{- range $field := $fields }}{{ $row = append $row (get (get $.attachmentPolicy $field) $model.name) }}{{ end -}}
 {{- $_ := set $rows $model.name $row -}}
 {{- end -}}
