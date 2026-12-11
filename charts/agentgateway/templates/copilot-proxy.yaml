@@ -8,7 +8,8 @@
 {{- end }}
 {{- $name := "copilot-forward-proxy" }}
 {{- $signer := required "copilotProxy requires aiGateway.proxy.signerSecretName" .Values.aiGateway.proxy.signerSecretName }}
-{{- if or (empty $cfg.hostname) (empty $cfg.inferenceHosts) (empty $cfg.allowedSourceCIDRs) }}{{ fail "copilotProxy requires hostname, inferenceHosts and allowedSourceCIDRs" }}{{ end }}
+{{- if or (empty $cfg.hostname) (empty $cfg.allowedSourceCIDRs) }}{{ fail "the shared port 3128 listener requires hostname and allowedSourceCIDRs" }}{{ end }}
+{{- if and (empty $cfg.inferenceHosts) (not .Values.aiGateway.publicPassthrough.enabled) }}{{ fail "copilotProxy requires inferenceHosts when public passthrough is disabled" }}{{ end }}
 {{- if has "localhost" (splitList "." $cfg.hostname) }}{{ fail "copilotProxy.hostname must not contain a localhost label" }}{{ end }}
 {{- if not $cfg.traefikIngress }}
 {{- $_ := required "copilotProxy.nodeName must be the node's kubernetes.io/hostname label" $cfg.nodeName }}
@@ -38,6 +39,11 @@ spec:
   # Transport diagnostics may contain caller-controlled authorities, paths or query strings.
   logging: {level: {{ printf "off,request=%s,agent_xds=info,agent_core::readiness=info" ($cfg.requestLogLevel | default "info") | quote }}, format: json}
   env:
+    {{- if $.Values.aiGateway.publicPassthrough.enabled }}
+    # This proxy uses IPv4. Deny IPv6 as well as special-use IPv4 on the resolved socket.
+    - name: AGENTGATEWAY_DYNAMIC_BACKEND_BLOCKED_CIDRS
+      value: {{ concat (list "::/0" "0.0.0.0/8" "10.0.0.0/8" "100.64.0.0/10" "127.0.0.0/8" "169.254.0.0/16" "172.16.0.0/12" "192.0.0.0/24" "192.0.2.0/24" "192.31.196.0/24" "192.52.193.0/24" "192.88.99.0/24" "192.168.0.0/16" "192.175.48.0/24" "198.18.0.0/15" "198.51.100.0/24" "203.0.113.0/24" "224.0.0.0/4" "240.0.0.0/4") $.Values.aiGateway.publicPassthrough.blockedCIDRs | join "," | quote }}
+    {{- end }}
     - name: AGENTGATEWAY_DATABASE_PASSWORD
       valueFrom:
         secretKeyRef: {name: infra-agentgateway-database-secret, key: password}
@@ -113,7 +119,13 @@ spec:
         rules:
           - >-
             (destination.port == 3128 && {{ $cfg.allowedSourceCIDRs | toJson }}.exists(c, cidr(c).containsIP({{ ternary "source.address" "source.rawAddress" $cfg.traefikIngress }}))) ||
-            (destination.port == 443 && cidr("127.0.0.1/32").containsIP(source.rawAddress))
+            (destination.port == 443 && cidr("127.0.0.1/32").containsIP(source.rawAddress)
+            {{- if $.Values.aiGateway.publicPassthrough.enabled }}
+            && (!has(destination.hostname) || destination.hostname.with(h,
+              size(h) <= 253 && h.matches('^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$') &&
+              !["localhost","local","internal","svc","home.arpa","arpa","onion","invalid","test"].exists(s, h.endsWith("." + s)) &&
+              !(h in {{ include "infra-agentgateway.publicTunnelReservedHosts" . }})))
+            {{- end -}})
     gateways:
       tunnel: {port: 3129, bindAddress: "127.0.0.1", protocol: HTTP}
 ---
@@ -132,6 +144,13 @@ spec:
       port: 3128
       protocol: TCP
       allowedRoutes: {namespaces: {from: Same}, kinds: [{group: gateway.networking.k8s.io, kind: TCPRoute}]}
+    {{- if $.Values.aiGateway.publicPassthrough.enabled }}
+    - name: public-passthrough
+      port: 443
+      protocol: TLS
+      tls: {mode: Passthrough}
+      allowedRoutes: {namespaces: {from: Same}, kinds: [{group: gateway.networking.k8s.io, kind: TLSRoute}]}
+    {{- end }}
     # The port-scoped frontend policy also governs the local loopback socket.
     # This internal listener has no routes and opens no network socket.
     - name: tunnel

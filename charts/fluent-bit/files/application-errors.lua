@@ -164,6 +164,15 @@ function application_error(tag, timestamp, record)
         return 2, timestamp, record
     end
     local namespace = metadata.namespace_name
+    if namespace == "infra-agentgateway" and metadata.container_name == "agentgateway"
+        and text(metadata.pod_name):match("^copilot%-forward%-proxy%-")
+        and payload.public_tunnel == true then
+        local host = payload["tls.sni"]
+        record.stack_log.tunnel_host = host
+        record.stack_log.tunnel_result = log_level(payload) == "ERROR" and "failed" or "closed"
+        record.stack_log.level = warn_unknown_tunnels and not reviewed_tunnels[host] and "WARNING" or "INFO"
+        return 2, timestamp, record
+    end
     local application = applications[namespace]
     if namespace == "infra-rook-ceph" and text(metadata.pod_name):match("^rook%-ceph%-rgw%-") then
         application = "object-storage"
@@ -246,7 +255,7 @@ function opensearch_record(tag, timestamp, record)
     end
     if type(record.stack_log) == "table" then
         local safe = {}
-        for _, key in ipairs({"level", "failure_type"}) do
+        for _, key in ipairs({"level", "failure_type", "tunnel_host", "tunnel_result"}) do
             if type(record.stack_log[key]) == "string" then
                 safe[key] = record.stack_log[key]
             end
