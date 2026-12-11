@@ -1,0 +1,39 @@
+apiVersion: helm.toolkit.fluxcd.io/v2
+kind: HelmRelease
+metadata:
+  name: keycloak-request-capture-reader
+  namespace: auth-keycloak
+spec:
+  interval: 10m
+  dependsOn:
+    - name: keycloak-realm-roles
+  chart:
+    spec:
+      chart: ./charts/keycloak/addon-oidc
+      sourceRef:
+        kind: GitRepository
+        name: k8s-stack
+        namespace: flux-system
+  valuesFrom:
+    - kind: ConfigMap
+      name: auth-keycloak-app-defaults
+      valuesKey: values.yaml
+    - kind: ConfigMap
+      name: client-values
+      valuesKey: values.yaml
+    - kind: ConfigMap
+      name: keycloak-product-values
+      valuesKey: values.yaml
+  values:
+    k8sTools:
+      image: ghcr.io/neurwerk/k8s-stack-tooling:0.24.1@sha256:f56845f03c7f35d4acaf01f20bdf5af320a13474ab1fcddc089519fd03626cf7
+    authentication:
+      clientId: request-capture-reader
+      clientType: public
+      redirectUris: [http://127.0.0.1/callback]
+      webOrigins: []
+      realmRoles: []
+      audiences: []
+      mode: login-only
+      userTokenForwarding: false
+      gatewayPermissions: []
