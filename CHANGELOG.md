@@ -9,6 +9,14 @@ upgrade path.
 
 ## [Unreleased]
 
+## [0.3.48] - 2026-12-11
+
+- Select `piiMode: enforce`, `observe`, or `disabled` per model or MCP destination. Observe reports text findings and sends the original text. Existing `piiEnabled` settings keep their previous behavior; MCP source and attachment policies remain separate.
+- Support OVH DeepSeek chat streaming, reasoning, and streamed tool calls. The processor handles OVH's assistant label and paired tool fragments and still checks that streams finish explicitly.
+- Update native Copilot Chat routing and tracing, request capture and its reader connectivity, and Studio. Pin PII Engine 0.18.0, extProc 0.29.0, and Studio 0.32.0.
+- Add-on OIDC 0.2.6 supports an exact approved loopback callback for public clients using PKCE S256 and k8s-stack-tooling 0.22.3 or later.
+- **Before upgrading:** Split any AgentGateway binding that combines profiles requiring different provider credential headers. Such a binding now fails validation.
+
 ## [0.3.44] - 2026-12-01
 
 - Upgrade the operations database to DocumentDB 1.2.0 on PostgreSQL 18. The first startup updates the existing extension catalogs. Back up the instance before adoption; see the [migration and recovery notes](release/migrations/v0.3.44.md).
