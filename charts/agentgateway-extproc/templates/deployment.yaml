@@ -106,6 +106,10 @@ spec:
               name: http
               protocol: TCP
           env:
+            {{- if .Values.ingressDebug.requestCapture.enabled }}
+            - name: EXTPROC_REQUEST_CAPTURE_EXPIRES
+              value: {{ mustToDate "2006-01-02T15:04:05Z07:00" .Values.ingressDebug.requestCapture.expiresAt | unixEpoch | quote }}
+            {{- end }}
             {{- with .Values.monitorAgentgatewayExtproc.compatibility.controls }}
             - name: EXTPROC_COMPATIBILITY__CONTROLS
               value: {{ . | toJson | quote }}
@@ -237,6 +241,11 @@ spec:
             {{- end }}
             {{- end }}
           volumeMounts:
+            {{- if .Values.ingressDebug.requestCapture.enabled }}
+            - name: request-capture-tls
+              mountPath: /var/run/request-capture/tls
+              readOnly: true
+            {{- end }}
             - name: engine-tls
               mountPath: /var/run/pii-engine/tls
               readOnly: true
@@ -274,6 +283,11 @@ spec:
           resources:
             {{- toYaml $resources | nindent 12 }}
       volumes:
+        {{- if .Values.ingressDebug.requestCapture.enabled }}
+        - name: request-capture-tls
+          secret:
+            secretName: request-capture-processor-tls
+        {{- end }}
         - name: engine-tls
           secret:
             secretName: monitor-agentgateway-extproc-engine-client-tls

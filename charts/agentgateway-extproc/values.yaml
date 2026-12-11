@@ -16,6 +16,13 @@
 reasoning:
   maxFingerprints: 4096
 
+ingressDebug:
+  requestCapture:
+    enabled: false
+    expiresAt: ""
+    receiverImage: ghcr.io/neurwerk/k8s-stack-tooling:0.23.0@sha256:d7a5e5051f7cfbd67efcf1e6b786870081fb38e4c07377b3bc301af0f31d36cd
+    loginImage: quay.io/openbao/openbao:2.6.1
+
 aiGateway:
   copilotProxy:
     enabled: false

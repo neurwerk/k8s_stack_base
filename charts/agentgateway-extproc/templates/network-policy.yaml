@@ -23,7 +23,13 @@ metadata:
     app.kubernetes.io/instance: monitor-agentgateway-extproc
     app.kubernetes.io/part-of: monitor-agentgateway-extproc
 spec:
+  {{- if .Values.ingressDebug.requestCapture.enabled }}
+  podSelector:
+    matchExpressions:
+      - {key: app.kubernetes.io/name, operator: NotIn, values: [request-capture]}
+  {{- else }}
   podSelector: {}
+  {{- end }}
   policyTypes:
     - Ingress
     - Egress

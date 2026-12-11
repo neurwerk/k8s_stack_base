@@ -1,0 +1,100 @@
+{{- $cfg := .Values.ingressDebug.requestCapture -}}
+{{- if $cfg.enabled -}}
+{{- $epoch := mustToDate "2006-01-02T15:04:05Z07:00" $cfg.expiresAt | unixEpoch -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: request-capture-writer, namespace: {{ .Release.Namespace }}}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata: {name: request-capture, namespace: {{ .Release.Namespace }}}
+spec:
+  selector: {app.kubernetes.io/name: request-capture, capture-session: {{ $epoch | quote }}}
+  ports: [{name: https, port: 8443, targetPort: 8443}]
+---
+apiVersion: batch/v1
+kind: Job
+metadata: {name: request-capture-{{ $epoch }}, namespace: {{ .Release.Namespace }}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: request-capture, capture-session: {{ $epoch | quote }}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      serviceAccountName: request-capture-writer
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      initContainers:
+        - name: writer-login
+          image: {{ $cfg.loginImage | quote }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              test "$(date +%s)" -lt "$EXPIRES"
+              umask 077
+              bao write -field=token auth/kubernetes/login role=request-capture-writer jwt=@/identity/jwt > /login/token
+          env:
+            - {name: EXPIRES, value: {{ $epoch | quote }}}
+            - {name: BAO_ADDR, value: "https://infra-openbao.infra-openbao.svc.cluster.local:8200"}
+            - {name: BAO_CACERT, value: /bao/ca.crt}
+          volumeMounts:
+            - {name: identity, mountPath: /identity, readOnly: true}
+            - {name: bao-ca, mountPath: /bao, readOnly: true}
+            - {name: login, mountPath: /login}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 128Mi}
+      containers:
+        - name: receiver
+          image: {{ $cfg.receiverImage | quote }}
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              BAO_TOKEN="$(cat /login/token)"
+              rm /login/token
+              export BAO_TOKEN
+              request-capture-receive --listen 0.0.0.0 --expires-at "$EXPIRES" \
+                --cert /tls/tls.crt --key /tls/tls.key --producer-ca /tls/ca.crt \
+                --output /capture/session.sealed
+              unset BAO_TOKEN
+              # Keep the sealed file available for retrieval after the receiver closes.
+              sleep 900
+              rm /capture/session.sealed
+          env:
+            - {name: EXPIRES, value: {{ $cfg.expiresAt | quote }}}
+            - {name: BAO_ADDR, value: "https://infra-openbao.infra-openbao.svc.cluster.local:8200"}
+            - {name: BAO_CACERT, value: /bao/ca.crt}
+          ports: [{name: https, containerPort: 8443}]
+          volumeMounts:
+            - {name: bao-ca, mountPath: /bao, readOnly: true}
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: login, mountPath: /login}
+            - {name: capture, mountPath: /capture}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: 20m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+      volumes:
+        - name: identity
+          projected:
+            sources:
+              - serviceAccountToken: {audience: openbao, expirationSeconds: 600, path: jwt}
+        - {name: bao-ca, configMap: {name: infra-openbao-ca-bundle}}
+        - {name: tls, secret: {secretName: request-capture-receiver-tls}}
+        - {name: login, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+        - {name: capture, emptyDir: {medium: Memory, sizeLimit: 70Mi}}
+{{- end }}

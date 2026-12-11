@@ -1,0 +1,13 @@
+{{- if (((.Values.ingressDebug | default dict).requestCapture | default dict).enabled) }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: request-capture-writer, namespace: {{ .Release.Namespace }}}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: openbao, app.kubernetes.io/instance: infra-openbao}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monitor-agentgateway-extproc}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: request-capture}}
+      ports: [{port: 8200, protocol: TCP}]
+{{- end }}
