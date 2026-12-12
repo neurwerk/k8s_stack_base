@@ -351,7 +351,7 @@ class ModelAttachmentIsolationTests(unittest.TestCase):
         values = binding_values()
         binding = values["self-hosted-api-providers"][0]
         model = binding["models"][0]
-        model.update(piiEnabled=False, supportsImages=True, attachments={
+        model.update(piiMode="disabled", supportsImages=True, attachments={
             "documents": {"mode": "extract-text", "pdf": {"mode": "render-images"}},
             "images": {"mode": "forward-normalized", "policy": "unchecked"},
         })
@@ -400,7 +400,7 @@ class ModelAttachmentIsolationTests(unittest.TestCase):
                 elif change == "nonvision":
                     model["supportsImages"] = False
                 elif change == "pii":
-                    model["piiEnabled"] = True
+                    model["piiMode"] = "enforce"
                 elif change == "blocked":
                     model["attachments"]["documents"]["mode"] = "block"
                 else:
@@ -443,7 +443,7 @@ class ModelAttachmentIsolationTests(unittest.TestCase):
             with self.subTest(docling=enabled):
                 values = binding_values()
                 model = values["external-api-providers"][0]["models"][0]
-                model.update(piiEnabled=True, supportsImages=False, attachments={
+                model.update(piiMode="enforce", supportsImages=False, attachments={
                     "documents": {"mode": "block", "pdf": {"mode": "extract-text"}},
                     "images": {"mode": "block"},
                 })

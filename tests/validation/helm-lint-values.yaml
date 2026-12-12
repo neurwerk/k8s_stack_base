@@ -112,7 +112,7 @@ external-api-providers:
       models:
         - name: remote/example/model
           upstreamModel: example-model
-          piiEnabled: true
+          piiMode: enforce
           contentTracingEnabled: true
 infraAgentgatewayWrapperSecrets:
   databasePassword: lint-agentgateway-database-password
@@ -126,7 +126,7 @@ guardrails:
         provider: OpenAI
         model: example-model
         baseURL: https://provider.lint.example
-        piiEnabled: true
+        piiMode: enforce
         contentTracingEnabled: true
 monitorLangfuseWrapper:
   hostname: langfuse.lint.example

@@ -186,8 +186,7 @@ mcp-servers:
   # upstream proxy.
   approvedHosts: []
   # piiMode defaults to enforce. observe reports text findings without changing
-  # the text; disabled skips text PII. Legacy piiEnabled: true/false selects
-  # enforce/disabled. All modes keep fail-closed extProc, source labels, auth
+  # the text; disabled skips text PII. All modes keep fail-closed extProc, source labels, auth
   # and routing. Optional sourceClass is an identity label, not a permission:
   # ^MCP_TOOL_[A-Z0-9_]+$, at most 64 characters; omission uses MCP_TOOL_DEFAULT.
   # Static server IDs may be canonical dotted DNS subdomains. Workload-backed IDs

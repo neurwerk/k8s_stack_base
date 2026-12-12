@@ -110,11 +110,11 @@ class GroupedGatewayTests(unittest.TestCase):
             "enabled": True, "studioSetup": {"enabled": True}, "approvedHosts": ["tools.example.test"],
             "contextforgeRoutesEnabled": ["context7"],
             "catalog": {
-                "presets": {"context7": {"enabled": True, "piiEnabled": False,
+                "presets": {"context7": {"enabled": True, "piiMode": "disabled",
                                           "sourceClass": "MCP_TOOL_DOCS"}},
                 "custom": [
-                    {"name": "unmapped", "enabled": True, "host": "tools.example.test", "piiEnabled": False},
-                    {"name": "mapped", "enabled": True, "host": "tools.example.test", "piiEnabled": False,
+                    {"name": "unmapped", "enabled": True, "host": "tools.example.test", "piiMode": "disabled"},
+                    {"name": "mapped", "enabled": True, "host": "tools.example.test", "piiMode": "disabled",
                      "sourceClass": "MCP_TOOL_" + "A" * 55},
                 ],
             },
@@ -762,7 +762,7 @@ class GroupedGatewayTests(unittest.TestCase):
                 ]
                 selected = binding["models"][0]
                 if override:
-                    selected.update(piiEnabled=False, supportsImages=True, attachments={
+                    selected.update(piiMode="disabled", supportsImages=True, attachments={
                         "documents": {"mode": "extract-text", "pdf": {
                             "mode": "render-images", "maxRenderedPages": 10}},
                         "images": {"mode": "forward-normalized", "policy": "unchecked"},

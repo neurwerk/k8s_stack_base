@@ -16,8 +16,9 @@
 {{- range $id, $selection := $selected -}}
 {{- if not (hasKey $presets $id) -}}{{- fail (printf "unknown MCP preset %q; use mcp.catalog.custom for client definitions" $id) -}}{{- end -}}
 {{- if not (kindIs "map" $selection) -}}{{- fail "MCP preset selection must be a map" -}}{{- end -}}
+{{- $_ := include "infra-agentgateway.piiMode" $selection -}}
 {{- range $field, $_ := $selection -}}
-{{- if not (has $field (list "enabled" "displayName" "sourceClass" "piiMode" "piiEnabled" "contentTracingEnabled" "contextforge" "registration" "checks" "credential" "host")) -}}
+{{- if not (has $field (list "enabled" "displayName" "sourceClass" "piiMode" "contentTracingEnabled" "contextforge" "registration" "checks" "credential" "host")) -}}
 {{- fail (printf "MCP preset selection field %q is unsupported" $field) -}}
 {{- end -}}
 {{- end -}}
@@ -32,11 +33,12 @@
 {{- $effective := list -}}
 {{- range $entry := $entries -}}
 {{- if not (kindIs "map" $entry) -}}{{- fail "MCP catalog entries must be maps" -}}{{- end -}}
+{{- $mode := include "infra-agentgateway.piiMode" $entry -}}
 {{- if or (not (hasKey $entry "enabled")) (not (kindIs "bool" $entry.enabled)) -}}
 {{- fail "MCP catalog entries require explicit boolean enabled" -}}
 {{- end -}}
 {{- range $field, $_ := $entry -}}
-{{- if not (has $field (list "enabled" "name" "displayName" "sourceClass" "piiMode" "piiEnabled" "contentTracingEnabled" "contextforge" "registration" "checks" "credential" "host" "workload" "path" "port" "protocol" "tls" "upstreamAuth")) -}}
+{{- if not (has $field (list "enabled" "name" "displayName" "sourceClass" "piiMode" "contentTracingEnabled" "contextforge" "registration" "checks" "credential" "host" "workload" "path" "port" "protocol" "tls" "upstreamAuth")) -}}
 {{- fail (printf "MCP catalog field %q is unsupported; credentials must use Secret references" $field) -}}
 {{- end -}}
 {{- end -}}
@@ -45,8 +47,8 @@
 {{- if or (gt (len $entry.sourceClass) 64) (not (regexMatch `^MCP_TOOL_[A-Z0-9_]+$` $entry.sourceClass)) -}}{{- fail "MCP sourceClass must match ^MCP_TOOL_[A-Z0-9_]+$ and contain at most 64 characters" -}}{{- end -}}
 {{- end -}}
 {{- if $entry.enabled -}}
-{{- $server := mergeOverwrite (dict "contentTracingEnabled" false) (omit (deepCopy $entry) "piiEnabled") -}}
-{{- $_ := set $server "piiMode" (include "infra-agentgateway.piiMode" $entry) -}}
+{{- $server := mergeOverwrite (dict "contentTracingEnabled" false) (deepCopy $entry) -}}
+{{- $_ := set $server "piiMode" $mode -}}
 {{- $_ := unset $server "enabled" -}}
 {{- if not $server.displayName -}}{{- $_ := set $server "displayName" $server.name -}}{{- end -}}
 {{- if or (not (kindIs "string" $server.displayName)) (gt (len $server.displayName) 128) -}}{{- fail "MCP catalog displayName must be a string of at most 128 characters" -}}{{- end -}}

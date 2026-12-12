@@ -47,6 +47,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if not (kindIs "slice" $providers) }}{{ fail (printf "%s must be a list" $group) }}{{ end -}}
 {{- range $entry := $providers -}}
 {{- if not (kindIs "map" $entry) }}{{ fail "provider entries must be maps" }}{{ end -}}
+{{- range $entry.models }}{{ $_ := include "infra-agentgateway.piiMode" . }}{{ end -}}
 {{- range $key, $_ := $entry -}}
 {{- if not (has $key (list "id" "enabled" "displayName" "providerId" "provider" "upstreamURL" "credentialSources" "authSecret" "routes" "billingMode" "profiles" "models" "catalogModels" "localReroute" "normalizeStreamCreated" "attachments")) }}{{ fail (printf "unsupported provider field %s" $key) }}{{ end -}}
 {{- end -}}
@@ -192,7 +193,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $models := list -}}{{- $aliases := dict -}}{{- $modelBindings := dict -}}
 {{- range $model := $selectedModels -}}
 {{- range $key, $_ := $model -}}
-{{- $fields := list "name" "upstreamModel" "displayName" "piiMode" "piiEnabled" "contentTracingEnabled" "attachments" "supportsImages" "credentialSources" -}}
+{{- $fields := list "name" "upstreamModel" "displayName" "piiMode" "contentTracingEnabled" "attachments" "supportsImages" "credentialSources" -}}
 {{- if $aggregateChat }}{{ $fields = concat $fields (list "upstreamURL" "runtimeSecretRef" "normalizeStreamCreated") }}{{ end -}}
 {{- if not (has $key $fields) }}{{ fail (printf "unsupported binding model field %s" $key) }}{{ end -}}
 {{- end -}}
@@ -206,7 +207,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- if hasKey $destinations $name }}{{ fail "each canonical model must belong to exactly one provider/upstream binding" }}{{ end -}}
 {{- $_ := set $destinations $name true -}}
-{{- $normalized := mergeOverwrite (dict "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (omit (deepCopy $model) "piiEnabled") -}}
+{{- $normalized := mergeOverwrite (dict "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
 {{- $_ := set $normalized "piiMode" (include "infra-agentgateway.piiMode" $model) -}}
 {{- if and $copilot (or (eq $normalized.piiMode "disabled") (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}
 {{- if and $copilot $normalized.contentTracingEnabled (not (deepEqual $binding.profiles (list "github-copilot-chat-v1"))) }}{{ fail "Copilot content tracing requires a Chat-only binding" }}{{ end -}}
