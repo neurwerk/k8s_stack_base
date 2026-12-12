@@ -1,13 +1,13 @@
 apiVersion: platform.neurwerk.com/v1alpha1
 kind: PlatformRelease
 metadata:
-  name: v0.3.48
+  name: v0.3.49
 spec:
-  version: 0.3.48
-  releaseDate: '2026-12-11'
-  summary: Add per-destination PII observation, OVH DeepSeek streaming and tool support, native Copilot
-    Chat updates, request capture and Studio updates. Include the OIDC loopback callback fix and AgentGateway
-    credential header validation.
+  version: 0.3.49
+  releaseDate: '2026-12-12'
+  summary: Share inspection and destination policy across HTTP and HTTPS proxy transports, add optional
+    public HTTPS tunnels, and support operator-managed encrypted capture sessions and workstation reader
+    login.
   trust:
     signerIdentity: platform-release
     algorithm: ssh-ed25519
@@ -15,7 +15,7 @@ spec:
   compatibility:
     stableUpgrade: supported
     upgradesFromAlphaRevisions:
-    - d20ff4bc2ae6fd28341f9a48ef2fa55f58dc6127
+    - 18e2d722ee84ec728edfe585ba52979f49cc6e4a
     downgrade: unsupported
     recovery: forward-fix
   packages:
@@ -131,6 +131,9 @@ spec:
       chartPrefixes:
       - charts/keycloak/addon-oidc
       prerequisites:
+      - name: k8s-stack-tooling
+        version: 0.24.1
+        source: ghcr.io/neurwerk/k8s-stack-tooling:0.24.1@sha256:f56845f03c7f35d4acaf01f20bdf5af320a13474ab1fcddc089519fd03626cf7
       - name: openbao-stack-setup
         version: 0.8.22
         source: https://redirect.github.com/neurwerk/k8s_stack_tooling/releases/tag/stack-setup-v0.8.22
@@ -1180,40 +1183,23 @@ spec:
       node: 24.20.0
       lua: 5.4.9
   provenance:
-    previousTag: v0.3.47
-    includedThrough: dd0177b93638b4c0317331b9525f7921452f89d8
+    previousTag: v0.3.48
+    includedThrough: 18e2d722ee84ec728edfe585ba52979f49cc6e4a
     commits:
-    - 9f63203cfefdfeec313044fd7e3648ef4889adb4
-    - d20ff4bc2ae6fd28341f9a48ef2fa55f58dc6127
-    - 90a25f79fc9a2edf64df81785ed8e29c3214616a
-    - 132ce61afe2d2cbe7c70310b0e81df4425ef4286
-    - d2a5da54ed9d8ff765748db527c47fff7b920942
-    - 9ef4ad5fbdca1bc40c899ec7708bd8301654dbc9
-    - 03d6fa17e03ae1402235fb0c674c61be2b4c38ed
-    - d676fad15e355509cc452aea2bcad9b8c59a7939
-    - cea6a400a5656a8339aeb2215e66e60ae50d0811
-    - 004a9f74b2ff0c06c99b1f8005b9a8adc94860aa
-    - c32d7f71f2b43ca6de76737fc038344d40338732
-    - 72cc341a9b64c8f007f8f2c593a3c7843ab5a11a
-    - a7b49c7c0f70a085d4520ee1b3857edfe1824312
-    - c1a2217c13b18d44ec94e3ebec8d8cff7887222e
-    - daf371384ddb185f6dd4717fe5f6fcc52660ec5f
-    - 93e988b30da389ec3afa75e0c339a97786c93875
-    - f76f5672ee3e447fe76acf3ca04a811aa89c2ff3
-    - 3a9db7e07d9048e91988ae9bec3b3b69eff3d827
-    - 49ec109d6bd4f301c8a3b978d0bbbdf949f94b9b
-    - c589ac6ba75c52ea4cb416760946ddd2567d73e0
-    - a2067271f832a31f05c5c95b1ac4af8a5a0b8616
-    - 38b92b6f64186396f14e75b5f6689b591b25f491
-    - dd60e7a11f681ed7f1948829713f4f5f4da24661
-    - 52f9a744b31fbfdceeb00bca25899e4e4fcec146
-    - 83ee963971ce222c08dda97d0ba5d15a16bf76ff
-    - 93f7c0c0f67a10ecbf054782b849310ad2353b05
-    - 43b45035e7844ba60eed25d373c99a2f0b154d01
-    - a409f4d3a9838ca312d30379d6835648faa038cc
-    - 4c9d0a5dac1f43d0f71ac77293e43bc1a79f8f68
-    - cad65afa47fdf4fd77df14ce266455532d6cc55f
-    - 7b03d9d7647b2c82c36b6e1c6d00bc8243881a5c
-    - 0782418f3f3333d74619e31e276add32e167ddc8
-    - dd0177b93638b4c0317331b9525f7921452f89d8
-    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.47...dd0177b93638b4c0317331b9525f7921452f89d8
+    - 2e9cf2feabd85b9dde3442332b5d7b2727094f13
+    - 73765b48591f73f648caa829059b2c0e78ce0e9f
+    - cd69e2d650d15e521210787a222f6c7f18a973c7
+    - f75377bc596183893bc5fd724f2a12ec8a106e63
+    - c0ffcb97d5c0196b0d8b18eee433df1fb3f8e480
+    - e41f2bb4c1156c373d338e2763a775cf2a18d42d
+    - 75434bc59bd6d394a56791df6b1d2715bb0274e8
+    - 8bca4c379dde3b0ecfde1d1a452c74b6ab5ef63e
+    - 609a4464038ed503f960f765ad6954eeaa50172f
+    - cceea3c6f0e3b90af6b58847b5c382b6d2699e8e
+    - 67a7ca4117fccb190a921c3a1e1bf04e3714c6dd
+    - 5ebbc4d38f0b9b505258bfa4e12facb6a76913bc
+    - 4f20aa75334f354bb3997bda9768767b7acec1c4
+    - 360b015465a0e157d0906a4840db57b934aa351b
+    - d1c5ff5746983a288979f00166db642405c10770
+    - 18e2d722ee84ec728edfe585ba52979f49cc6e4a
+    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.48...18e2d722ee84ec728edfe585ba52979f49cc6e4a

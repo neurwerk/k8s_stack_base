@@ -9,6 +9,15 @@ upgrade path.
 
 ## [Unreleased]
 
+## [0.3.49] - 2026-12-12
+
+- HTTP and HTTPS forward-proxy clients share the same caller allowlist, inspected provider routes, usage accounting, and destination policy when both transports are enabled. Standalone HTTPS installations keep their existing listener.
+- Enable public HTTPS passthrough on the shared listener to reach public destinations without registering each hostname. Governed hosts remain reserved and special-use addresses are blocked. Fluent Bit records the hostname and outcome and can warn on unreviewed hosts. Passthrough is off by default and requires the served `v1alpha2` TLSRoute API.
+- Start and stop encrypted diagnostic sessions without rolling out shared services. CONNECT discovery is scoped to the prepared installation and source; the receiver uses Tooling 0.24.0.
+- Optionally approve workstation capture-reader login with an exact loopback callback and PKCE. The reader needs no realm role or gateway permission; OpenBao authorizes the individual. The reader package pins Tooling 0.24.1.
+- Run chart validation once per pull request and reduce redundant setup and fixture work.
+- **Before upgrading a dual-transport proxy:** include existing HTTPS callers in the shared allowlist and configure trusted ingress to send PROXY v2. Allow a brief proxy interruption while Traefik and AgentGateway reconcile.
+
 ## [0.3.48] - 2026-12-11
 
 - Select `piiMode: enforce`, `observe`, or `disabled` per model or MCP destination. Observe reports text findings and sends the original text. Existing `piiEnabled` settings keep their previous behavior; MCP source and attachment policies remain separate.
