@@ -44,12 +44,10 @@
 {{-     fail (printf "model name %q is duplicated" $modelName) -}}
 {{-   end -}}
 {{-   $_ := set $modelIds $modelName true -}}
-{{-   range $field := list "piiEnabled" "contentTracingEnabled" -}}
-{{-     if and (hasKey $model $field) (not (kindIs "bool" (get $model $field))) -}}
-{{-       fail (printf "model %q %s must be a boolean" $modelName $field) -}}
-{{-     end -}}
+{{-   if and (hasKey $model "contentTracingEnabled") (not (kindIs "bool" $model.contentTracingEnabled)) -}}
+{{-     fail (printf "model %q contentTracingEnabled must be a boolean" $modelName) -}}
 {{-   end -}}
-{{-   $piiEnabled := ne (include "infra-agentgateway.piiMode" $model) "disabled" -}}
+{{-   $piiActive := ne (include "infra-agentgateway.piiMode" $model) "disabled" -}}
 {{-   if hasKey $model "attachmentMode" -}}
 {{-     if not (kindIs "string" $model.attachmentMode) -}}
 {{-       fail (printf "model %q attachmentMode must be a string: block, extract, or passthrough" $modelName) -}}
@@ -57,12 +55,12 @@
 {{-     if not (has $model.attachmentMode (list "block" "extract" "process" "passthrough")) -}}
 {{-       fail (printf "model %q attachmentMode must be block, extract, process, or passthrough" $modelName) -}}
 {{-     end -}}
-{{-     if and (eq $model.attachmentMode "passthrough") $piiEnabled -}}
-{{-       fail (printf "model %q attachmentMode passthrough requires piiEnabled:false" $modelName) -}}
+{{-     if and (eq $model.attachmentMode "passthrough") $piiActive -}}
+{{-       fail (printf "model %q attachmentMode passthrough requires piiMode: disabled" $modelName) -}}
 {{-     end -}}
 {{-   end -}}
-{{-   if and $model.piiReroute (not $piiEnabled) -}}
-{{-     fail (printf "model %q sets piiReroute:true but piiEnabled:false" $modelName) -}}
+{{-   if and $model.piiReroute (not $piiActive) -}}
+{{-     fail (printf "model %q sets piiReroute:true but piiMode: disabled" $modelName) -}}
 {{-   end -}}
 {{-   $resourceName := include "infra-agentgateway.modelResourceName" $modelName -}}
 {{-   $generatedNames := list $resourceName -}}
@@ -212,9 +210,7 @@
 {{-       fail "ContextForge authenticationModel must be no-authentication, shared-authentication or individual-authentication" -}}
 {{-     end -}}
 {{-   end -}}
-{{-   range $field := list "piiEnabled" "contentTracingEnabled" -}}
-{{-     if and (hasKey $server $field) (not (kindIs "bool" (get $server $field))) -}}
-{{-       fail (printf "mcp server %q %s must be a boolean" $serverId $field) -}}
-{{-     end -}}
+{{-   if and (hasKey $server "contentTracingEnabled") (not (kindIs "bool" $server.contentTracingEnabled)) -}}
+{{-     fail (printf "mcp server %q contentTracingEnabled must be a boolean" $serverId) -}}
 {{-   end -}}
 {{- end -}}

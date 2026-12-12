@@ -37,7 +37,7 @@ external-api-providers:
     models:
       - name: example-chat
         upstreamModel: provider-model
-        piiEnabled: true
+        piiMode: enforce
         contentTracingEnabled: false
 ```
 

@@ -9,6 +9,8 @@ upgrade path.
 
 ## [Unreleased]
 
+- **Before upgrading:** Replace `piiEnabled: true` with `piiMode: enforce` and `piiEnabled: false` with `piiMode: disabled` on models and MCP destinations. The gateway rejects the old key, including on disabled entries. Omission still defaults to `enforce`; `observe` remains opt-in.
+
 ## [0.3.49] - 2026-12-12
 
 - HTTP and HTTPS forward-proxy clients share the same caller allowlist, inspected provider routes, usage accounting, and destination policy when both transports are enabled. Standalone HTTPS installations keep their existing listener.

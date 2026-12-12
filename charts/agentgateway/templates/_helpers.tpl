@@ -12,13 +12,10 @@
 {{- end -}}
 
 {{- define "infra-agentgateway.piiMode" -}}
+{{- if hasKey . "piiEnabled" }}{{ fail "piiEnabled was removed; use piiMode: enforce, observe or disabled" }}{{ end -}}
 {{- if hasKey . "piiMode" -}}
-{{- if hasKey . "piiEnabled" }}{{ fail "select only one of piiMode and legacy piiEnabled" }}{{ end -}}
 {{- if not (has .piiMode (list "enforce" "observe" "disabled")) }}{{ fail "piiMode must be enforce, observe or disabled" }}{{ end -}}
 {{- .piiMode -}}
-{{- else if hasKey . "piiEnabled" -}}
-{{- if not (kindIs "bool" .piiEnabled) }}{{ fail "piiEnabled must be a boolean" }}{{ end -}}
-{{- ternary "enforce" "disabled" .piiEnabled -}}
 {{- else -}}enforce{{- end -}}
 {{- end -}}
 
@@ -31,6 +28,7 @@
 {{- $catalogUpstreams := dict -}}
 {{- $catalogNames := dict -}}
 {{- range $entry := $catalog -}}
+{{- $_ := include "infra-agentgateway.piiMode" $entry -}}
 {{- $name := required "openrouterCatalog.models[].name is required" $entry.name -}}
 {{- $upstream := required "openrouterCatalog.models[].upstreamModel is required" $entry.upstreamModel -}}
 {{- if hasKey $catalogUpstreams $upstream }}{{- fail (printf "OpenRouter upstream model %q is duplicated" $upstream) }}{{- end -}}
@@ -44,6 +42,7 @@
 {{- $clientModels := .Values.guardrails.llmPolicyEngine.models | default list -}}
 {{- $clientNames := dict -}}
 {{- range $model := $clientModels -}}
+{{- $_ := include "infra-agentgateway.piiMode" $model -}}
 {{- $name := required "guardrails.llmPolicyEngine.models[].name is required" $model.name -}}
 {{- if hasKey $clientNames $name }}{{- fail (printf "model name %q is duplicated" $name) }}{{- end -}}
 {{- $_ := set $clientNames $name true -}}

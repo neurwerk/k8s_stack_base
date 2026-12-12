@@ -203,7 +203,7 @@ the concrete routing branch, never names, groups, URLs or policy route classes. 
 {{- $_ := set $maps.pdf_max_rendered_pages $name $pdfMaxPages -}}
 {{- end -}}
 {{- if and (eq $mode "passthrough") (or $pii $face (hasKey $model "imageForwarding")) -}}
-{{- fail (printf "model %q passthrough requires piiEnabled:false, faceProtectionEnabled:false and no explicit imageForwarding" $name) -}}
+{{- fail (printf "model %q passthrough requires piiMode: disabled, faceProtectionEnabled:false and no explicit imageForwarding" $name) -}}
 {{- end -}}
 {{- if and (not $typedVersion) (ne $forward "none") (not $processing) -}}
 {{- fail (printf "model %q image forwarding requires attachmentMode process or extract" $name) -}}
@@ -242,7 +242,7 @@ the concrete routing branch, never names, groups, URLs or policy route classes. 
 {{- fail (printf "model %q forward-normalized requires supportsImages:true" $name) -}}
 {{- end -}}
 {{- if and $typedVersion (eq $imagePolicy "unchecked") (or $pii $face (not $images) $model.piiReroute) -}}
-{{- fail (printf "model %q unchecked forwarding requires piiEnabled:false, no face protection, supportsImages:true, and a concrete local:true target without piiReroute" $name) -}}
+{{- fail (printf "model %q unchecked forwarding requires piiMode: disabled, no face protection, supportsImages:true, and a concrete local:true target without piiReroute" $name) -}}
 {{- end -}}
 {{- if ne $mode "passthrough" -}}
 {{- $_ := set $maps.image_forwarding $name $forward -}}
