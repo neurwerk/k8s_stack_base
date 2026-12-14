@@ -1,6 +1,7 @@
 version: 0.3.51
 releaseDate: '2026-12-14'
-summary: Update PII Engine to 0.19.0 with additional remote GLiNER profiles.
+summary: Update PII Engine to 0.19.0 with additional GLiNER profiles and extProc to 0.29.1 to reduce repeated
+  protection notices.
 helmOutputs:
   releases/keycloak/server.yaml:
   - kind: Secret
@@ -13,7 +14,8 @@ trust:
   fingerprint: SHA256:+rDcofrsfRE3ElJJxnUVoB3gmoEzZJUrisDqLZMHimw
 compatibility:
   stableUpgrade: supported
-  upgradesFromAlphaRevisions: []
+  upgradesFromAlphaRevisions:
+  - 1afd9e52ff7ad5d2417cc24bd659eb8655d91e70
   downgrade: unsupported
   recovery: forward-fix
 packages:
@@ -346,8 +348,11 @@ exceptions:
     before dropping back to UID 1000.
 provenance:
   previousTag: v0.3.50
-  includedThrough: 99e8070bfc740a9bb2757f04f53aa3419b444202
+  includedThrough: 1afd9e52ff7ad5d2417cc24bd659eb8655d91e70
   commits:
   - b340bb54a24f0f74bad366a42ba594e45be4a66b
+  - 348d63a81f4df16a135c052695fbd4905cd97055
   - 99e8070bfc740a9bb2757f04f53aa3419b444202
-  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.50...99e8070bfc740a9bb2757f04f53aa3419b444202
+  - a5773599310bf72643b992c65e0e407fb9370d31
+  - 1afd9e52ff7ad5d2417cc24bd659eb8655d91e70
+  compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.50...1afd9e52ff7ad5d2417cc24bd659eb8655d91e70
