@@ -123,8 +123,8 @@ def members(api, server, gateway, spec, team, owner, marker, server_owner=None):
             "Conflicting server state or non-tool associations")
     rows = api.request("GET", f"/servers/{spec['server_id']}/tools?include_inactive=true")
     ids = [tool_id(row, gateway, spec, team, owner) for row in rows]
-    active = {row["id"] for row in rows if row.get("enabled") is True}
-    require(len(ids) == len(set(ids)) and set(server["associatedToolIds"]) == active,
+    # 1.1.3 reports all associations, including disabled tools, in both views.
+    require(len(ids) == len(set(ids)) and sorted(server["associatedToolIds"]) == sorted(ids),
             "Native server membership views disagree")
     for kind in ("resources", "prompts"):
         require(api.request("GET", f"/servers/{spec['server_id']}/{kind}?include_inactive=true") == [],

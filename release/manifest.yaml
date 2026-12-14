@@ -409,8 +409,8 @@ spec:
       version: 1.0.0
     - path: charts/contextforge
       name: contextforge
-      version: 0.8.2
-      appVersion: 1.1.2
+      version: 0.9.0
+      appVersion: 1.1.3
     - path: charts/contextforge/certificates
       name: contextforge-certificates
       version: 0.1.1
@@ -602,15 +602,15 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.5.7
-      appVersion: 0.32.0
+      version: 2.6.0
+      appVersion: 0.33.0
     - path: charts/studio/shared
       name: studio-shared
       version: 1.0.0
     - path: charts/studio/web
       name: studio
-      version: 1.2.0
-      appVersion: 0.32.0
+      version: 1.3.0
+      appVersion: 0.33.0
     - path: charts/tailscale/access
       name: tailscale-access
       version: 0.1.1
@@ -949,7 +949,7 @@ spec:
       eligibility: included
       origins:
       - charts/external-secrets/values.yaml
-    - reference: ghcr.io/ibm/mcp-context-forge:v1.1.2@sha256:63eaf2348f4008ba5427dd2e52da7321dcfb4f89b97ddbfef111deb8f6e41ef2
+    - reference: ghcr.io/ibm/mcp-context-forge:v1.1.3@sha256:527b7e267387f8631d45380fcfec4a25f88e4b5a1a160ec80a1f3a8784f59c0f
       pinned: true
       eligibility: included
       origins:
@@ -986,17 +986,17 @@ spec:
       origins:
       - charts/pii-engine-model-sync/values.yaml
       - charts/pii-engine/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.32.0@sha256:de5849a6f8a57270013b5b8fd7721b642c9cc6b7763af9c1994ff922e8be0025
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.33.0@sha256:87c0f65cd6c749a99a6d0f7396a843e033a9518f1ecab3e25569ace752085762
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.32.0@sha256:a5fcaa0be0c15e2dad297c5845d13b6596baba4a6b43683e574177cc0f3b515d
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.33.0@sha256:297e9ff6912f8621f7cb8ef71f503f272b90298cc33d43117f02f78fe8dd8421
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.32.0@sha256:939de20faa14588f88e967ddb847ca9766e7f0b6cbd772e598be12fb0a15901d
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.33.0@sha256:92ee66fb19ec54f88a9faf94dc561d9d4d7a999d45bc2c9ca922150b09acb7c4
       pinned: true
       eligibility: included
       origins:

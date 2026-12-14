@@ -22,6 +22,7 @@ MARKER = "neurwerk-contextforge/setup-v1"
 INVOKE = ["gateways.read", "servers.read", "servers.use", "tools.execute", "tools.read"]
 PROVISION = ["teams.manage_members", "teams.read"]
 ACCOUNT_ROLE = "contextforge-studio-account-management"
+ISSUER_ROLE = "contextforge-studio-discovery-issuer"
 PUBLISH = ["gateways.read", "servers.create", "servers.read", "servers.update", "tools.read"]
 
 
@@ -85,7 +86,7 @@ def role(api, db, name, scope, permissions, admin, previous=None, description=MA
                    "is_system_role": False}, "Conflicting setup role; refusing to overwrite")
     # Role permissions are chart-owned. Reconcile only after proving ownership.
     if sorted(result["permissions"]) != permissions:
-        require(name != ACCOUNT_ROLE, "Conflicting account management role permissions")
+        require(name not in (ACCOUNT_ROLE, ISSUER_ROLE), "Conflicting Studio service role permissions")
         api.request("PUT", "/rbac/roles/" + result["id"], {"permissions": permissions})
         result = api.request("GET", "/rbac/roles/" + result["id"])
     require(sorted(result["permissions"]) == permissions, "Conflicting setup role permissions")
@@ -141,6 +142,19 @@ def accounts(api, db, config, admin, previous):
             "Account management role must be exclusive to the Studio service identity")
     account_grant = (account_id, "global", None)
     expected = {(global_id, "global", None), (owner_id, "team", team_id), account_grant}
+    issuer_id = None
+    if config.get("adminDiscovery", {}).get("enabled", False):
+        # 1.1.3 requires the grantor to hold the leased permission. Never add it
+        # to DEFAULT_TEAM_OWNER_ROLE, which is also assigned to other owners.
+        issuer_id = role(api, db, ISSUER_ROLE, "team", ["gateways.update"], admin,
+                         previous.get("issuer_role_id"), description=MARKER + "/discovery-issuer")
+        require(not db.rows("SELECT id FROM user_roles WHERE role_id = %(role)s AND user_email <> %(email)s",
+                            role=issuer_id, email=service)
+                and not db.rows("SELECT id FROM roles WHERE inherits_from = %(role)s", role=issuer_id),
+                "Discovery issuer role must be exclusive to the Studio service identity")
+        expected.add((issuer_id, "team", team_id))
+    else:
+        require(not previous.get("issuer_role_id"), "Retire the discovery issuer grant before disabling discovery")
 
     def assignments():
         rows = db.rows("SELECT role_id, scope, scope_id, is_active, expires_at FROM user_roles "
@@ -162,11 +176,13 @@ def accounts(api, db, config, admin, previous):
             "Conflicting Studio service membership")
     missing = expected - assignments()
     if missing and not created:
-        # Only a previously verified installation may gain the new service-only grant.
+        # Allow only the first 1.1.3 cutover, never restore a revoked grant.
         exact(previous, {"service_account_email": service, "owner_role_id": owner_id,
-                         "global_role_id": global_id, "team_id": team_id, "account_role_id": None},
+                         "global_role_id": global_id, "team_id": team_id, "account_role_id": account_id,
+                         "issuer_role_id": None},
               "Missing Studio service grant; refusing to restore access")
-        require(missing == {account_grant}, "Missing Studio service grant; refusing to restore access")
+        require(issuer_id and missing == {(issuer_id, "team", team_id)},
+                "Missing Studio service grant; refusing to restore access")
     for rid, scope, scope_id in missing:
         api.request("POST", f"/rbac/users/{quote(service, safe='')}/roles",
                     {"role_id": rid, "scope": scope, "scope_id": scope_id})
@@ -174,8 +190,11 @@ def accounts(api, db, config, admin, previous):
     if created:
         exact(api.request("PATCH", path, {"is_active": True}), {"is_active": True},
               "Studio service activation not confirmed")
-    return {"team_id": team_id, "global_role_id": global_id, "team_role_id": team_role_id,
-            "owner_role_id": owner_id, "account_role_id": account_id, "service_account_email": service}
+    ids = {"team_id": team_id, "global_role_id": global_id, "team_role_id": team_role_id,
+           "owner_role_id": owner_id, "account_role_id": account_id, "service_account_email": service}
+    if issuer_id:
+        ids["issuer_role_id"] = issuer_id
+    return ids
 
 
 def admin_discovery_role(api, db, config, admin, previous):
