@@ -14,25 +14,6 @@
     "contextforge": {
       "type": "object",
       "properties": {
-        "setup": {
-          "type": "object",
-          "properties": {
-            "hostnameMigration": {
-              "type": ["object", "null"],
-              "additionalProperties": false,
-              "required": ["id", "gatewayId", "serverId", "fromUrl", "toUrl", "toolIds", "publishedToolIds"],
-              "properties": {
-                "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,47}$"},
-                "gatewayId": {"$ref": "#/definitions/nativeId"},
-                "serverId": {"$ref": "#/definitions/nativeId"},
-                "fromUrl": {"type": "string", "pattern": "^https://"},
-                "toUrl": {"type": "string", "pattern": "^https://"},
-                "toolIds": {"$ref": "#/definitions/nativeIds"},
-                "publishedToolIds": {"$ref": "#/definitions/nativeIds"}
-              }
-            }
-          }
-        },
         "dnsSearches": {
           "type": "array",
           "uniqueItems": true,
@@ -45,9 +26,5 @@
         }
       }
     }
-  },
-  "definitions": {
-    "nativeId": {"type": "string", "pattern": "^[0-9a-f]{32}$"},
-    "nativeIds": {"type": "array", "uniqueItems": true, "maxItems": 500, "items": {"$ref": "#/definitions/nativeId"}}
   }
 }
