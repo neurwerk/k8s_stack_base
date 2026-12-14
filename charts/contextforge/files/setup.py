@@ -293,8 +293,7 @@ def main():
     service_api = API(config["origin"], {"x-contextforge-account-email": config["serviceAccountEmail"]},
                       "/trust/ca.crt", api.deadline)
     results = reconcile(api, registrations, ids["team_id"], admin, previous_mappings,
-                        studio=(service_api, config["serviceAccountEmail"]), oauth_records=records,
-                        hostname_migration=config.get("hostnameMigration"))
+                        studio=(service_api, config["serviceAccountEmail"]), oauth_records=records)
     ids["setup_mode"] = "studio-v1"
     studio, mappings, statuses = installed_projection(studio, results)
     # Do not publish results for a catalog changed while this Job was running.
