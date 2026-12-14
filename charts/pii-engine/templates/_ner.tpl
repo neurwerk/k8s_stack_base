@@ -39,7 +39,7 @@
 {{- if and (hasPrefix "http://" $model.endpoint) (not $model.allowPrivateHttp) -}}
 {{- fail "remote NER HTTP requires explicit allowPrivateHttp approval" -}}
 {{- end -}}
-{{- if eq $model.profile "gliner-multilingual-pii-v1" -}}
+{{- if hasPrefix "gliner-" $model.profile -}}
 {{- if not (hasKey $model "inferenceThreshold") -}}{{- fail "GLiNER requires inferenceThreshold" -}}{{- end -}}
 {{- end -}}
 {{/* Explicit tokenizer resources determine wiring even for Engine-added profiles. */}}
