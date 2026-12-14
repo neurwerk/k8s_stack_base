@@ -1,7 +1,7 @@
 version: 0.3.50
 releaseDate: '2026-12-14'
-summary: Upgrade ContextForge to 1.1.3 and Studio to 0.33.2, improve MCP connection performance and model
-  usage reporting, and standardize PII policies.
+summary: Upgrade ContextForge to 1.1.3 and Studio to 0.33.2, reduce MCP page requests, report usage by
+  gateway model ID and standardize PII policies.
 helmOutputs:
   releases/keycloak/server.yaml:
   - kind: Secret
@@ -14,7 +14,8 @@ trust:
   fingerprint: SHA256:+rDcofrsfRE3ElJJxnUVoB3gmoEzZJUrisDqLZMHimw
 compatibility:
   stableUpgrade: supported
-  upgradesFromAlphaRevisions: []
+  upgradesFromAlphaRevisions:
+  - 1c26714ea3ea073a64486645986535d249d9b9e1
   downgrade: unsupported
   recovery: forward-fix
 packages:
