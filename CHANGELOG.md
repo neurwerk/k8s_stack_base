@@ -9,6 +9,11 @@ upgrade path.
 
 ## [Unreleased]
 
+## [0.3.50] - 2026-12-14
+
+- Studio 0.33.2 groups model usage by gateway catalog ID instead of upstream aliases. It also fixes MCP catalog loading when Downloads descriptions contain links.
+- Studio batches OAuth status checks and loads live tools on demand. ContextForge 1.1.3 keeps administrator discovery working through a dedicated team grant for the Studio service account. Bootstrap now verifies disabled tool associations too.
+- **Before the ContextForge migration:** Confirm backups, pause MCP callers and scheduled OAuth setup, drain Studio publication work, then stop Studio and old ContextForge pods before the pre-upgrade hook runs. Preserve databases, encryption keys, credentials, IDs and selections. Resume Studio, jobs and traffic after the new setup verifies registrations and discovery. If setup fails, fix forward rather than downgrading the database.
 - **Before upgrading:** Replace `piiEnabled: true` with `piiMode: enforce` and `piiEnabled: false` with `piiMode: disabled` on models and MCP destinations. The gateway rejects the old key, including on disabled entries. Omission still defaults to `enforce`; `observe` remains opt-in.
 
 ## [0.3.49] - 2026-12-12
