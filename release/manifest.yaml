@@ -1,21 +1,19 @@
 apiVersion: platform.neurwerk.com/v1alpha1
 kind: PlatformRelease
 metadata:
-  name: v0.3.49
+  name: v0.3.50
 spec:
-  version: 0.3.49
-  releaseDate: '2026-12-12'
-  summary: Share inspection and destination policy across HTTP and HTTPS proxy transports, add optional
-    public HTTPS tunnels, and support operator-managed encrypted capture sessions and workstation reader
-    login.
+  version: 0.3.50
+  releaseDate: '2026-12-14'
+  summary: Upgrade ContextForge to 1.1.3 and Studio to 0.33.2, improve MCP connection performance and
+    model usage reporting, and standardize PII policies.
   trust:
     signerIdentity: platform-release
     algorithm: ssh-ed25519
     fingerprint: SHA256:+rDcofrsfRE3ElJJxnUVoB3gmoEzZJUrisDqLZMHimw
   compatibility:
     stableUpgrade: supported
-    upgradesFromAlphaRevisions:
-    - 18e2d722ee84ec728edfe585ba52979f49cc6e4a
+    upgradesFromAlphaRevisions: []
     downgrade: unsupported
     recovery: forward-fix
   packages:
@@ -1183,23 +1181,18 @@ spec:
       node: 24.20.0
       lua: 5.4.9
   provenance:
-    previousTag: v0.3.48
-    includedThrough: 18e2d722ee84ec728edfe585ba52979f49cc6e4a
+    previousTag: v0.3.49
+    includedThrough: 1c26714ea3ea073a64486645986535d249d9b9e1
     commits:
-    - 2e9cf2feabd85b9dde3442332b5d7b2727094f13
-    - 73765b48591f73f648caa829059b2c0e78ce0e9f
-    - cd69e2d650d15e521210787a222f6c7f18a973c7
-    - f75377bc596183893bc5fd724f2a12ec8a106e63
-    - c0ffcb97d5c0196b0d8b18eee433df1fb3f8e480
-    - e41f2bb4c1156c373d338e2763a775cf2a18d42d
-    - 75434bc59bd6d394a56791df6b1d2715bb0274e8
-    - 8bca4c379dde3b0ecfde1d1a452c74b6ab5ef63e
-    - 609a4464038ed503f960f765ad6954eeaa50172f
-    - cceea3c6f0e3b90af6b58847b5c382b6d2699e8e
-    - 67a7ca4117fccb190a921c3a1e1bf04e3714c6dd
-    - 5ebbc4d38f0b9b505258bfa4e12facb6a76913bc
-    - 4f20aa75334f354bb3997bda9768767b7acec1c4
-    - 360b015465a0e157d0906a4840db57b934aa351b
-    - d1c5ff5746983a288979f00166db642405c10770
-    - 18e2d722ee84ec728edfe585ba52979f49cc6e4a
-    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.48...18e2d722ee84ec728edfe585ba52979f49cc6e4a
+    - dbd3ba8abe1af762a48aec3f52908cd55b923722
+    - 2aa2abcccbeb687c7a4d5c5558b1e6c03985488f
+    - 243f490ffcfef83c81a976b90ceda628a4d6061e
+    - 2a7a7d195c04bdf719967fa9886975e1c9b9ce01
+    - 6e2cb1f47e35c4071e7092f482ebd5229554eb99
+    - d465e64175dcfc9da66dc8c1fa1d1d5479502419
+    - 0dc08b6423c2f77ec5abb38594ddc19ce2868fba
+    - e684dc0982dead976203cdb69f57eccea8a65b92
+    - a76980018ad47cf055643bc5870f7ac0095b0a66
+    - 6f600684c681c91d5e3381bac412298cf02c60cf
+    - 1c26714ea3ea073a64486645986535d249d9b9e1
+    compareUrl: https://github.com/neurwerk/k8s_stack_base/compare/v0.3.49...1c26714ea3ea073a64486645986535d249d9b9e1

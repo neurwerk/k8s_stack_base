@@ -9,6 +9,8 @@ upgrade path.
 
 ## [Unreleased]
 
+## [0.3.50] - 2026-12-14
+
 - **Before upgrading:** Replace `piiEnabled: true` with `piiMode: enforce` and `piiEnabled: false` with `piiMode: disabled` on models and MCP destinations. The gateway rejects the old key, including on disabled entries. Omission still defaults to `enforce`; `observe` remains opt-in.
 
 ## [0.3.49] - 2026-12-12
