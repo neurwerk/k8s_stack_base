@@ -9,6 +9,10 @@ upgrade path.
 
 ## [Unreleased]
 
+## [0.3.51] - 2026-12-14
+
+
+
 ## [0.3.50] - 2026-12-14
 
 - Studio 0.33.2 groups model usage by gateway catalog ID instead of upstream aliases. It also fixes MCP catalog loading when Downloads descriptions contain links.
