@@ -102,11 +102,11 @@ def check_gateway(row, spec, team, owner, marker):
                 "Upstream authentication conflict")
 
 
-def tool_id(row, gateway, spec, team, owner):
+def tool_id(row, gateway, spec, team, owner, *, previous_url=None):
     require(row.get("gatewayId") == gateway["id"] and row.get("teamId") == team
             and row.get("ownerEmail") == owner and row.get("visibility") == spec["visibility"]
             and row.get("integrationType") == "MCP"
-            and address(row["url"], True) == address(spec["upstream_url"], True),
+            and address(row["url"], True) in (address(spec["upstream_url"], True), previous_url),
             "Cross-integration tool association")
     require(all(empty(row.get(k)) for k in ("headers", "auth", "headerMapping", "pluginChainPre", "pluginChainPost")),
             "Unexpected tool credential, header or plugin")
@@ -114,7 +114,7 @@ def tool_id(row, gateway, spec, team, owner):
     return row["id"]
 
 
-def members(api, server, gateway, spec, team, owner, marker, server_owner=None):
+def members(api, server, gateway, spec, team, owner, marker, server_owner=None, *, previous_url=None):
     owned(server, spec, team, server_owner or owner, marker + "/" + gateway["id"])
     require(server.get("id") == spec["server_id"]
             and isinstance(server.get("enabled"), bool)
@@ -122,7 +122,7 @@ def members(api, server, gateway, spec, team, owner, marker, server_owner=None):
             and all(server.get(k) == [] for k in ("associatedResources", "associatedPrompts", "associatedA2aAgents")),
             "Conflicting server state or non-tool associations")
     rows = api.request("GET", f"/servers/{spec['server_id']}/tools?include_inactive=true")
-    ids = [tool_id(row, gateway, spec, team, owner) for row in rows]
+    ids = [tool_id(row, gateway, spec, team, owner, previous_url=previous_url) for row in rows]
     active = {row["id"] for row in rows if row.get("enabled") is True}
     require(len(ids) == len(set(ids)) and set(server["associatedToolIds"]) == active,
             "Native server membership views disagree")
@@ -132,9 +132,55 @@ def members(api, server, gateway, spec, team, owner, marker, server_owner=None):
     return set(ids)
 
 
-def reconcile(api, specs, team, owner, previous=None, studio=None, oauth_records=None):
+def migrate_hostname(api, migration, gateway, server, spec, team, owner, marker, server_owner):
+    """Only qualify an existing public OAuth hostname; never recreate or publish tools."""
+    old, new = migration["fromUrl"], migration["toUrl"]
+    source, target = urlsplit(old), urlsplit(new)
+    oauth = spec.get("oauth") or {}
+    require(server and gateway and gateway["id"] == migration["gatewayId"]
+            and spec["server_id"] == migration["serverId"] and spec["upstream_url"] == new
+            and spec["authentication_model"] == "individual-authentication"
+            and oauth.get("token_endpoint_auth_method") == "none"
+            and source.scheme == target.scheme == "https"
+            and re.fullmatch(r"[a-z0-9][a-z0-9-]*", source.hostname or "")
+            and (target.hostname or "").startswith(source.hostname + ".")
+            and target.hostname == urlsplit(oauth.get("issuer", "")).hostname
+            and address(old, True) == old and address(new, True) == new
+            and source.port == target.port and source.path == target.path,
+            "Hostname migration does not match the approved public OAuth registration")
+    require(gateway["url"] in (old, new), "Unexpected native gateway URL for hostname migration")
+    check_gateway(gateway, dict(spec, upstream_url=gateway["url"]), team, owner, marker)
+
+    def verified_tools(current_gateway, current_server, previous_url):
+        require(members(api, current_server, current_gateway, spec, team, owner, marker, server_owner,
+                        previous_url=previous_url) == set(migration["publishedToolIds"]),
+                "Published tool membership changed during hostname migration")
+        rows = api.request("GET", f"/tools?gateway_id={current_gateway['id']}&include_inactive=true&limit=0")
+        require(isinstance(rows, list), "Expected native tool list for hostname migration")
+        ids = [tool_id(row, current_gateway, spec, team, owner, previous_url=previous_url) for row in rows]
+        require(len(ids) == len(set(ids)) and set(ids) == set(migration["toolIds"]),
+                "Gateway tools changed during hostname migration")
+        return rows
+
+    rows = verified_tools(gateway, server, old)
+    if gateway["url"] == old:
+        api.request("PUT", "/gateways/" + gateway["id"], {"url": new})
+    for row in rows:
+        if row["url"] == old:
+            api.request("PUT", "/tools/" + row["id"], {"url": new})
+    gateway = api.request("GET", "/gateways/" + migration["gatewayId"])
+    check_gateway(gateway, dict(spec, gateway_id=migration["gatewayId"]), team, owner, marker)
+    server = api.request("GET", "/servers/" + migration["serverId"])
+    verified_tools(gateway, server, None)
+    return gateway
+
+
+def reconcile(api, specs, team, owner, previous=None, studio=None, oauth_records=None, hostname_migration=None):
     """Yield each provider for immediate projection before starting the next."""
     previous = previous or {}
+    if hostname_migration:
+        require(any(s["id"] == hostname_migration["id"] for s in specs),
+                "Hostname migration registration is not selected")
     for values in ([s["id"] for s in specs], [s["server_id"] for s in specs],
                    [address(s["upstream_url"]) for s in specs]):
         require(len(values) == len(set(values)), "Duplicate registration identity or upstream")
@@ -148,8 +194,10 @@ def reconcile(api, specs, team, owner, previous=None, studio=None, oauth_records
                 # Alias verification still rejects a replacement gateway with the same name.
                 spec = dict(spec, gateway_id=old["gateway_id"])
             record = (oauth_records or {}).get(spec["id"])
+            migration = hostname_migration if hostname_migration and hostname_migration["id"] == spec["id"] else None
             result = reconcile_one(api, spec, team, owner, studio=studio,
-                                   oauth_record=record, applied=old.get("oauth_revision", 0))
+                                   oauth_record=record, applied=old.get("oauth_revision", 0),
+                                   hostname_migration=migration)
             if record:
                 result["oauth_revision"] = record["revision"]
         except Exception as exc:
@@ -162,7 +210,7 @@ def reconcile(api, specs, team, owner, previous=None, studio=None, oauth_records
         yield result
 
 
-def reconcile_one(api, spec, team, owner, studio=None, oauth_record=None, applied=0):
+def reconcile_one(api, spec, team, owner, studio=None, oauth_record=None, applied=0, hostname_migration=None):
     require(studio is not None and spec.get("studio_managed") is True and spec["visibility"] == "public",
             "Studio requires a managed private-ingress server")
     alias = "neurwerk-contextforge-" + spec["id"]
@@ -194,6 +242,10 @@ def reconcile_one(api, spec, team, owner, studio=None, oauth_record=None, applie
         spec = dict(spec, oauth=dict(spec["oauth"], client_id=oauth_record["clientId"]))
     elif spec.get("oauth_app_binding") and not spec["oauth"].get("client_id"):
         raise SetupError("OAuth client ID required")
+    if hostname_migration:
+        gateway = migrate_hostname(api, hostname_migration, gateway, server, spec, team, owner, marker, server_owner)
+        # The migration verified the exact public OAuth settings, including the current app ID.
+        changed = False
     current = (gateway or {}).get("oauthConfig") or {}
     add_resource = oauth_record and "resource" in spec["oauth"] and "resource" not in current
     adopt_audience = "expected_token_audience" in (spec.get("oauth") or {}) and "omit_resource" not in current

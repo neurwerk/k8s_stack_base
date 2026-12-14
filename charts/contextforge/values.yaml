@@ -34,6 +34,8 @@ contextforge:
   # AgentGateway-generated catalog, never another hand-maintained server list.
   setup:
     enabled: false
+    # One reviewed public OAuth hostname correction; remove after verification.
+    hostnameMigration: null
     teamName: neurwerk-mcp
     serviceAccountEmail: ""
     ownerRoleName: neurwerk-mcp-provisioner

@@ -36,7 +36,7 @@ metadata:
   labels:
     {{- include "contextforge.labels" . | nindent 4 }}
 data:
-  config.json: {{ dict "origin" (printf "https://%s.%s.svc.cluster.local:4444" .Release.Name .Release.Namespace) "teamName" $setup.teamName "serviceAccountEmail" $service "globalRoleName" $global "teamRoleName" $member "ownerRoleName" $owner "adminDiscovery" $adminDiscovery "studioSetup" $studioSetup "nativeBudgetSeconds" (sub (int $setup.activeDeadlineSeconds) 60) "catalogHash" ((index .Values "mcp-servers").catalog | toJson | sha256sum) | toJson | quote }}
+  config.json: {{ dict "origin" (printf "https://%s.%s.svc.cluster.local:4444" .Release.Name .Release.Namespace) "teamName" $setup.teamName "serviceAccountEmail" $service "globalRoleName" $global "teamRoleName" $member "ownerRoleName" $owner "adminDiscovery" $adminDiscovery "studioSetup" $studioSetup "hostnameMigration" $setup.hostnameMigration "nativeBudgetSeconds" (sub (int $setup.activeDeadlineSeconds) 60) "catalogHash" ((index .Values "mcp-servers").catalog | toJson | sha256sum) | toJson | quote }}
   {{- (.Files.Glob "files/*.py").AsConfig | nindent 2 }}
 ---
 apiVersion: v1

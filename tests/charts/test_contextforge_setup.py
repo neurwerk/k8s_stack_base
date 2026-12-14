@@ -337,6 +337,79 @@ class SetupPublicationTests(unittest.TestCase):
         self.assertNotIn("sensitive", json.dumps(results))
 
 
+class HostnameMigrationTests(unittest.TestCase):
+    def setUp(self):
+        self.old = "https://service:5019/mcp"
+        self.new = "https://service.example.com:5019/mcp"
+        self.spec = definition() | {"upstream_url": self.new}
+        self.spec["oauth"].update(issuer="https://service.example.com/oauth", token_endpoint_auth_method="none")
+        common = {"name": "neurwerk-contextforge-example", "teamId": "team", "visibility": "public", "enabled": True}
+        marker = "neurwerk-contextforge/example/example/individual-authentication/studio-v1"
+        self.gateway = common | {
+            "id": "a"*32, "ownerEmail": "admin", "createdBy": "admin", "description": marker,
+            "gatewayMode": "cache", "transport": "STREAMABLEHTTP", "url": self.old, "authType": "oauth",
+            "oauthConfig": registrations.native_oauth(self.spec),
+        }
+        self.server = common | {
+            "id": self.spec["server_id"], "ownerEmail": "studio", "createdBy": "studio",
+            "description": marker + "/" + self.gateway["id"], "associatedToolIds": ["c"*32],
+            "associatedResources": [], "associatedPrompts": [], "associatedA2aAgents": [], "oauthEnabled": False,
+        }
+        self.tools = [dict(id=digit*32, teamId="team", ownerEmail="admin", visibility="public", enabled=True,
+                           gatewayId=self.gateway["id"], integrationType="MCP", url=self.old) for digit in "cd"]
+        self.approval = {"id": self.spec["id"], "serverId": self.server["id"], "gatewayId": self.gateway["id"],
+                         "fromUrl": self.old, "toUrl": self.new, "toolIds": [t["id"] for t in self.tools],
+                         "publishedToolIds": list(self.server["associatedToolIds"])}
+        self.writes = []
+        self.interrupt = False
+
+    def request(self, method, path, body=None):
+        if method == "PUT":
+            records = {"/gateways/"+self.gateway["id"]: self.gateway}
+            records.update({"/tools/"+t["id"]: t for t in self.tools})
+            self.assertEqual(body, {"url": self.new})
+            records[path].update(body)
+            self.writes.append(path)
+            if self.interrupt and len(self.writes) == 2:
+                raise TimeoutError()
+            return
+        self.assertEqual(method, "GET")
+        if path.startswith("/gateways?"):
+            return [self.gateway]
+        if path.startswith("/servers?"):
+            return [self.server]
+        if path.startswith("/tools?gateway_id="+self.gateway["id"]):
+            return copy.deepcopy(self.tools)
+        if path.endswith("/tools?include_inactive=true"):
+            return [self.tools[0]]
+        if path.endswith(("/resources?include_inactive=true", "/prompts?include_inactive=true")):
+            return []
+        return {"/servers/"+self.server["id"]: self.server, "/gateways/"+self.gateway["id"]: self.gateway}[path]
+
+    def reconcile(self, approval):
+        return next(registrations.reconcile(Mock(request=self.request), [self.spec], "team", "admin",
+                                            studio=(Mock(), "studio"), hostname_migration=approval))
+
+    def test_partial_write_resumes_without_republishing_or_replacing(self):
+        server = copy.deepcopy(self.server)
+        self.interrupt = True
+        self.assertEqual(self.reconcile(self.approval)["state"], "error")
+        self.assertEqual(self.reconcile(self.approval)["gateway_id"], self.gateway["id"])
+        self.assertEqual(self.reconcile(self.approval)["state"], "pending-discovery")
+        self.assertEqual(self.writes, ["/gateways/"+self.gateway["id"], *["/tools/"+t["id"] for t in self.tools]])
+        self.assertEqual(self.server, server)
+
+    def test_mismatch_refused_before_any_native_write(self):
+        for approval in (None, self.approval | {"gatewayId": "0"*32}, self.approval | {"publishedToolIds": []},
+                         self.approval | {"fromUrl": "https://service:5019/other"}):
+            with self.subTest(approval=approval):
+                self.assertEqual(self.reconcile(approval)["state"], "error")
+                self.assertEqual(self.writes, [])
+        self.tools[-1]["teamId"] = "foreign"
+        self.assertEqual(self.reconcile(self.approval)["state"], "error")
+        self.assertEqual(self.writes, [])
+
+
 class RoleSafetyTests(unittest.TestCase):
     def test_owned_role_reconciles_exact_permissions_after_ownership_check(self):
         desired = sorted(setup.PROVISION + setup.PUBLISH)
