@@ -1,0 +1,19 @@
+{{- $monitoring := .Values.frontendStudio.api.monitoring }}
+{{- if $monitoring.enabled }}
+{{- range $id, $server := $monitoring.servers }}
+{{- if and $server.host (ne (dig $server.host "kind" "" $monitoring.servers) "physical") }}
+{{- fail (printf "Studio monitoring: %s must reference a physical host" $id) }}
+{{- end }}
+{{- end }}
+{{- $config := dict "url" "http://monitor-kube-prometheus-st-prometheus.monitor-kube-prometheus-stack.svc.cluster.local:9090" "servers" $monitoring.servers }}
+{{- with $monitoring.electricity }}
+{{- $_ := set $config "electricity" (dict "currency" .currency "price_per_kwh" .pricePerKwh) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: frontend-studio-monitoring
+  namespace: {{ .Release.Namespace }}
+data:
+  monitoring.json: {{ $config | mustToJson | quote }}
+{{- end }}

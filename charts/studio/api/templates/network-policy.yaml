@@ -90,7 +90,7 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: prometheus
-              prometheus: monitor-kube-prometheus-st
+              operator.prometheus.io/name: monitor-kube-prometheus-st
       ports:
         - port: 9090
           protocol: TCP

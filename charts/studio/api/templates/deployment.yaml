@@ -80,9 +80,14 @@ spec:
       app.kubernetes.io/instance: {{ .Release.Name }}
   template:
     metadata:
-      {{- with .Values.frontendStudio.api.downloads }}
+      {{- if or .Values.frontendStudio.api.downloads .Values.frontendStudio.api.monitoring.enabled }}
       annotations:
+        {{- with .Values.frontendStudio.api.downloads }}
         checksum/downloads: {{ mustToJson . | sha256sum | quote }}
+        {{- end }}
+        {{- if .Values.frontendStudio.api.monitoring.enabled }}
+        checksum/monitoring: {{ include (print $.Template.BasePath "/monitoring.yaml") . | sha256sum | quote }}
+        {{- end }}
       {{- end }}
       labels:
         app.kubernetes.io/name: studio-api
@@ -181,19 +186,12 @@ spec:
               value: {{ .Values.frontendStudio.api.agentgatewayAdminUrl | quote }}
             - name: K8S_STUDIO_USAGE_TIMEZONE
               value: {{ .Values.frontendStudio.api.usageTimezone | quote }}
-            {{- $monitoring := .Values.frontendStudio.api.monitoring }}
-            {{- if $monitoring.enabled }}
-            {{- range $id, $server := $monitoring.servers }}
-            {{- if and $server.host (ne (dig $server.host "kind" "" $monitoring.servers) "physical") }}
-            {{- fail (printf "Studio monitoring: %s must reference a physical host" $id) }}
-            {{- end }}
-            {{- end }}
-            {{- $config := dict "url" "http://monitor-kube-prometheus-st-prometheus.monitor-kube-prometheus-stack.svc.cluster.local:9090" "servers" $monitoring.servers }}
-            {{- with $monitoring.electricity }}
-            {{- $_ := set $config "electricity" (dict "currency" .currency "price_per_kwh" .pricePerKwh) }}
-            {{- end }}
+            {{- if .Values.frontendStudio.api.monitoring.enabled }}
             - name: K8S_STUDIO_MONITORING
-              value: {{ $config | mustToJson | quote }}
+              valueFrom:
+                configMapKeyRef:
+                  name: frontend-studio-monitoring
+                  key: monitoring.json
             {{- end }}
             {{- if .Values.frontendStudio.usage.enabled }}
             - name: K8S_STUDIO_USAGE_POSTGRES_HOST

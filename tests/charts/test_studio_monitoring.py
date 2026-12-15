@@ -9,7 +9,7 @@ from helm import documents, render, resource
 class StudioMonitoringTests(unittest.TestCase):
     def test_scoped_prometheus_access(self):
         servers = {
-            "metal": {"name": "Host", "kind": "physical", "gpu": True, "power": True},
+            "metal": {"name": "Host $(DISPLAY)", "kind": "physical", "gpu": True, "power": True},
             "guest": {"name": "VM", "kind": "vm", "host": "metal", "node": True},
         }
         for enabled in (False, True):
@@ -19,7 +19,7 @@ class StudioMonitoringTests(unittest.TestCase):
                 rendered = render("studio/api", {"frontendStudio": {"api": {"monitoring": settings}}},
                                   namespace="frontend-studio")
                 pod = resource(rendered, "Deployment")["spec"]["template"]
-                env = [(c["name"], json.loads(e["value"]))
+                env = [(c["name"], e["valueFrom"]["configMapKeyRef"])
                        for c in pod["spec"]["containers"] + pod["spec"].get("initContainers", [])
                        for e in c.get("env", []) if e["name"] == "K8S_STUDIO_MONITORING"]
                 rules = [(d["spec"]["podSelector"]["matchLabels"], r)
@@ -28,11 +28,21 @@ class StudioMonitoringTests(unittest.TestCase):
                          if any(p["port"] == 9090 for p in r.get("ports", []))]
                 if not enabled:
                     self.assertEqual((env, rules), ([], []))
+                    self.assertNotIn("frontend-studio-monitoring", rendered.stdout)
                     continue
+                self.assertIn("checksum/monitoring", pod["metadata"]["annotations"])
                 self.assertEqual(env, [("catalog-test-api", {
-                    "url": "http://monitor-kube-prometheus-st-prometheus.monitor-kube-prometheus-stack.svc.cluster.local:9090",
-                    "servers": servers, "electricity": {"currency": "EUR", "price_per_kwh": 0.25},
+                    "name": "frontend-studio-monitoring", "key": "monitoring.json",
                 })])
+                config = resource(rendered, "ConfigMap", "frontend-studio-monitoring")
+                monitoring = render("kube-prometheus-stack", namespace="monitor-kube-prometheus-stack",
+                                    release="monitor-kube-prometheus-stack", value_files=())
+                service = resource(monitoring, "Service", "monitor-kube-prometheus-st-prometheus")
+                name, namespace = service["metadata"]["name"], service["metadata"]["namespace"]
+                self.assertEqual(json.loads(config["data"]["monitoring.json"]), {
+                    "url": f"http://{name}.{namespace}.svc.cluster.local:9090",
+                    "servers": servers, "electricity": {"currency": "EUR", "price_per_kwh": 0.25},
+                })
                 self.assertEqual(len(rules), 1)
                 selector, rule = rules[0]
                 self.assertEqual(selector["app.kubernetes.io/name"], "studio-api")
@@ -40,10 +50,8 @@ class StudioMonitoringTests(unittest.TestCase):
                 self.assertEqual(rule, {
                     "ports": [{"port": 9090, "protocol": "TCP"}],
                     "to": [{
-                        "namespaceSelector": {"matchLabels": {
-                            "kubernetes.io/metadata.name": "monitor-kube-prometheus-stack"}},
-                        "podSelector": {"matchLabels": {
-                            "app.kubernetes.io/name": "prometheus", "prometheus": "monitor-kube-prometheus-st"}},
+                        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": namespace}},
+                        "podSelector": {"matchLabels": service["spec"]["selector"]},
                     }],
                 })
 
