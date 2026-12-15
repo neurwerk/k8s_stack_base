@@ -4,7 +4,7 @@ reasoning:
   maxFingerprints: 4096
 
 monitorPiiEngine:
-  image: ghcr.io/neurwerk/k8s-stack-pii-engine:0.19.0@sha256:5e9d2ec77e6c2d945c1e8d8c0f177ebe0c6d022124632294e05e5414668db2c8
+  image: ghcr.io/neurwerk/k8s-stack-pii-engine:0.20.0@sha256:4e5e5f6b55b0c2e479eb1229610d35c57f2a498f01e56a5dac7e20692b6568f6
   # Local retains the existing baseline / verified transformer selection.
   analyzerBackend: local # local | remote-gliner | remote-kserve
   # null preserves legacy automatic baseline / transformer bundle selection.
