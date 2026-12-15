@@ -24,7 +24,6 @@ ingressDebug:
     loginImage: quay.io/openbao/openbao:2.6.1
 
 aiGateway:
-  enabled: true                  # WebSockets also require an enabled external provider opting in.
   copilotProxy:
     enabled: false
   selfHosted:
@@ -63,8 +62,9 @@ monitorAgentgatewayExtproc:
       extproc: 9000              # port exposed by the K8s Service — must match container
       http: 80                   # standard HTTP port
 
-  # Per-replica WebSocket limits.
   websocket:
+    enabled: false               # Set by the gateway's bindings ConfigMap.
+    # Per-replica WebSocket limits.
     maxConnections: 32
     maxConcurrentOperations: 4
     idleSeconds: 300

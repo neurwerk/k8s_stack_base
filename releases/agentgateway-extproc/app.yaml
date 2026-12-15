@@ -53,3 +53,6 @@ spec:
       name: request-capture-session
       valuesKey: values.yaml
       optional: true
+    - kind: ConfigMap
+      name: monitor-agentgateway-extproc-websocket
+      valuesKey: values.yaml

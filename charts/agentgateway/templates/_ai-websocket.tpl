@@ -2,6 +2,11 @@
 {{- range . }}{{ if .wsEntries }}true{{ break }}{{ end }}{{ end -}}
 {{- end -}}
 
+{{- define "infra-agentgateway.websocketPeer" -}}
+has(source.subjectCn) && source.subjectCn == "monitor-agentgateway-extproc" &&
+(!has(source.connectHeaders) || size(source.connectHeaders.raw()) == 0)
+{{- end -}}
+
 {{/* Select only native create operations and sources usable by at least one model.
 Missing global credentials must not create even a private upstream route. */}}
 {{- define "infra-agentgateway.websocketEntries" -}}

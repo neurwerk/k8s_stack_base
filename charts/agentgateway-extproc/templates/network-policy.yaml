@@ -1,5 +1,5 @@
 {{- $stagedDocling := and .Values.docling.enabled .Values.docling.gateway.registrationEnabled -}}
-{{- $websocket := include "agentgateway-extproc.websocketEnabled" . -}}
+{{- $websocket := .Values.monitorAgentgatewayExtproc.websocket.enabled -}}
 # =============================================================================
 # agentgateway-extproc Network Policy
 #

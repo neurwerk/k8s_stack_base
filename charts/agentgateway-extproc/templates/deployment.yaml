@@ -37,7 +37,7 @@
 {{- $imageInspection := .Values.monitorAgentgatewayExtproc.imageInspection -}}
 {{- $reloadConfigMaps := list -}}
 {{- $bindings := "monitor-agentgateway-extproc-websocket" -}}
-{{- $websocket := include "agentgateway-extproc.websocketEnabled" . -}}
+{{- $websocket := .Values.monitorAgentgatewayExtproc.websocket.enabled -}}
 {{- if $websocket -}}
 {{- $reloadConfigMaps = append $reloadConfigMaps $bindings -}}
 {{- end -}}
@@ -117,14 +117,14 @@ spec:
               protocol: TCP
           env:
             - name: EXTPROC_WEBSOCKET__ENABLED
-              value: {{ $websocket | default "false" | quote }}
+              value: {{ $websocket | quote }}
             {{- if $websocket }}
             - name: EXTPROC_WEBSOCKET__PORT
               value: {{ .Values.monitorAgentgatewayExtproc.ports.container.websocket | quote }}
             - name: EXTPROC_WEBSOCKET__BINDINGS_FILE
               value: /etc/neurwerk/websocket/bindings.json
             - name: EXTPROC_WEBSOCKET__GATEWAY_URL
-              value: ws://infra-agentgateway-gateway.infra-agentgateway.svc.cluster.local:8083
+              value: wss://infra-agentgateway-gateway.infra-agentgateway.svc.cluster.local:8083
             - name: EXTPROC_WEBSOCKET__MAX_CONNECTIONS
               value: {{ .Values.monitorAgentgatewayExtproc.websocket.maxConnections | quote }}
             - name: EXTPROC_WEBSOCKET__MAX_CONCURRENT_OPERATIONS

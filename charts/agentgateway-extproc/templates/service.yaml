@@ -19,7 +19,7 @@ spec:
       port: {{ .Values.monitorAgentgatewayExtproc.ports.service.http }}
       targetPort: {{ .Values.monitorAgentgatewayExtproc.ports.container.http }}
       protocol: TCP
-    {{- if include "agentgateway-extproc.websocketEnabled" . }}
+    {{- if .Values.monitorAgentgatewayExtproc.websocket.enabled }}
     - name: websocket
       port: {{ .Values.monitorAgentgatewayExtproc.ports.container.websocket }}
       targetPort: websocket

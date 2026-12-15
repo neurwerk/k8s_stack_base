@@ -3,6 +3,19 @@
 {{- $policies := dict }}
 {{- if include "infra-agentgateway.websocketEnabled" $bindings }}
 ---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: infra-agentgateway-websocket, namespace: infra-agentgateway}
+spec:
+  secretName: infra-agentgateway-websocket-tls
+  commonName: infra-agentgateway-gateway
+  dnsNames: [infra-agentgateway-gateway.infra-agentgateway.svc.cluster.local]
+  duration: 2160h
+  renewBefore: 360h
+  privateKey: {algorithm: RSA, size: 2048, encoding: PKCS8, rotationPolicy: Always}
+  usages: [server auth]
+  issuerRef: {group: cert-manager.io, kind: ClusterIssuer, name: infra-cert-manager-internal-ca-issuer}
+---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata: {name: ws-upstream-default-deny, namespace: infra-agentgateway}
@@ -42,7 +55,7 @@ spec:
         matchExpressions:
           - >-
             request.method == "POST" && request.pathAndQuery == "/validate/websocket" &&
-            (!has(source.connectHeaders) || size(source.connectHeaders.raw()) == 0) &&
+            {{ include "infra-agentgateway.websocketPeer" $ | nindent 12 }} &&
             request.headers["content-type"] == "application/json" &&
             request.headers["content-length"].matches("^[1-9][0-9]{0,4}$") && int(request.headers["content-length"]) <= 65536 &&
             request.headers.raw().all(h, h in ["host","content-type","content-length","accept","accept-encoding","user-agent"] &&
@@ -172,7 +185,8 @@ spec:
       policy:
         matchExpressions:
           - >-
-            request.pathAndQuery == {{ $private | toJson }} && (!has(source.connectHeaders) || size(source.connectHeaders.raw()) == 0) &&
+            request.pathAndQuery == {{ $private | toJson }} &&
+            {{ include "infra-agentgateway.websocketPeer" $ | nindent 12 }} &&
             {{ include "infra-agentgateway.nativeWebSocketCondition" $ | nindent 12 }} &&
             {{- if eq $source "global" }}
             !("authorization" in request.headers) &&
@@ -208,13 +222,18 @@ spec:
 {{- end }}
 {{- end }}
 {{- $config := dict "policy_revision" $revision "bindings" $policies | mustToJson }}
-{{- if gt (len $config) 1048576 }}{{ fail "websocket binding configuration exceeds 1 MiB" }}{{ end }}
+{{- $values := dict "monitorAgentgatewayExtproc" (dict "websocket" (dict "enabled" (not (empty $policies)))) | toYaml }}
+{{- if gt (add (len $config) (len $values)) 1048576 }}{{ fail "websocket binding configuration exceeds 1 MiB" }}{{ end }}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: monitor-agentgateway-extproc-websocket
   namespace: monitor-agentgateway-extproc
+  labels:
+    reconcile.fluxcd.io/watch: Enabled
 data:
+  values.yaml: |-
+    {{- $values | nindent 4 }}
   bindings.json: |-
     {{ $config }}

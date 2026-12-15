@@ -46,6 +46,65 @@ def catalog(result):
 class GroupedGatewayTests(unittest.TestCase):
     evaluate = inspection.ApprovedOidcTests.evaluate
 
+    def test_effective_websocket_routes_enable_extproc_without_provider_values(self):
+        values = binding_values()
+        binding = values["external-api-providers"][0]
+        binding["models"][0]["credentialSources"] = ["global"]
+        name = "monitor-agentgateway-extproc-websocket"
+        for opt_in, available in [(False, True), (True, True), (True, False)]:
+            with self.subTest(opt_in=opt_in, available=available):
+                binding["websocket"] = opt_in
+                if not available:
+                    values["infraAgentgatewayWrapperSecrets"]["providerCredentials"].pop(binding["authSecret"])
+                enabled = opt_in and available
+                gateway = render("agentgateway", values)
+                config = resource(gateway, "ConfigMap", name)
+                self.assertEqual(config["metadata"]["labels"]["reconcile.fluxcd.io/watch"], "Enabled")
+                self.assertEqual(bool(json.loads(config["data"]["bindings.json"])["bindings"]), enabled)
+                self.assertEqual(any(d["kind"] == "Certificate" and d["metadata"]["name"] == "infra-agentgateway-websocket"
+                                     for d in documents(gateway)), enabled)
+                generated = yaml.safe_load(config["data"]["values.yaml"])
+                self.assertEqual(generated, {"monitorAgentgatewayExtproc": {"websocket": {"enabled": enabled}}})
+                extproc = render("agentgateway-extproc", generated, value_files=())
+                service = resource(extproc, "Service", "monitor-agentgateway-extproc-service")["spec"]
+                pod = resource(extproc, "Deployment", "monitor-agentgateway-extproc-deployment")["spec"]["template"]["spec"]
+                container = next(c for c in pod["containers"] if c["name"] == "extproc")
+                self.assertEqual(env_value(extproc, "EXTPROC_WEBSOCKET__ENABLED"), str(enabled).lower())
+                self.assertEqual(9001 in {p["port"] for p in service["ports"]}, enabled)
+                self.assertEqual(9001 in {p["containerPort"] for p in container["ports"]}, enabled)
+                volumes = {v["name"] for v in pod["volumes"] if v.get("configMap", {}).get("name") == name}
+                self.assertEqual(any(m["name"] in volumes and m.get("readOnly") for m in container["volumeMounts"]), enabled)
+                policy = resource(extproc, "NetworkPolicy", "monitor-agentgateway-extproc-network-policy")["spec"]
+                for direction, port in [("ingress", 9001), ("egress", 8083)]:
+                    self.assertEqual(port in {p["port"] for r in policy[direction] for p in r.get("ports", [])}, enabled)
+
+    def test_private_websocket_listener_requires_client_ca_and_scoped_server_certificate(self):
+        values = binding_values()
+        values["external-api-providers"][0]["websocket"] = True
+        rendered = render("agentgateway", values)
+        gateway = resource(rendered, "Gateway", "infra-agentgateway-gateway")["spec"]
+        frontend = gateway["tls"]["frontend"]
+        self.assertEqual(frontend["default"], {})
+        port, = frontend["perPort"]
+        self.assertEqual(port["port"], 8083)
+        validation = port["tls"]["validation"]
+        self.assertEqual(validation["mode"], "AllowValidOnly")
+        self.assertEqual(validation["caCertificateRefs"], [{"group": "", "kind": "ConfigMap", "name": "infra-openbao-ca-bundle"}])
+        listener, = [item for item in gateway["listeners"] if item["port"] == 8083]
+        self.assertEqual((listener["name"], listener["protocol"], listener["tls"]["mode"]), ("ws-upstream", "HTTPS", "Terminate"))
+        cert = resource(rendered, "Certificate", "infra-agentgateway-websocket")["spec"]
+        self.assertEqual(listener["tls"]["certificateRefs"], [{"kind": "Secret", "name": cert["secretName"]}])
+        self.assertEqual(cert["dnsNames"], ["infra-agentgateway-gateway.infra-agentgateway.svc.cluster.local"])
+        self.assertEqual(cert["usages"], ["server auth"])
+        approval = resource(render("cert-manager/approval-policy"), "CertificateRequestPolicy",
+                            "cert-manager-internal-agentgateway-websocket-server")["spec"]
+        self.assertEqual(approval["selector"]["namespace"]["matchNames"], ["infra-agentgateway"])
+        self.assertEqual(approval["selector"]["issuerRef"], cert["issuerRef"])
+        self.assertEqual(approval["allowed"]["commonName"], {"value": cert["commonName"], "required": True})
+        self.assertEqual(approval["allowed"]["dnsNames"], {"values": cert["dnsNames"], "required": True})
+        self.assertEqual(approval["allowed"]["usages"], cert["usages"])
+        self.assertFalse(approval["allowed"]["isCA"])
+
     def test_websocket_refresh_is_private_and_accepts_only_bounded_json(self):
         values = binding_values()
         values["external-api-providers"][0]["websocket"] = True
@@ -62,13 +121,15 @@ class GroupedGatewayTests(unittest.TestCase):
         headers = {"content-type": "application/json", "content-length": "65536", "host": "internal",
                    "accept": "*/*", "user-agent": "synthetic", "accept-encoding": "gzip"}
         request = {"method": "POST", "pathAndQuery": path, "headers": headers}
-        self.assertTrue(self.evaluate(expression, {"request": request, "source": {}}))
+        peer = {"subjectCn": "monitor-agentgateway-extproc"}
+        self.assertTrue(self.evaluate(expression, {"request": request, "source": peer}))
+        for other in ({}, {"subjectCn": "other"}, {**peer, "connectHeaders": {"host": "other"}}):
+            self.assertFalse(self.evaluate(expression, {"request": request, "source": other}))
         for extra in ({"authorization": "Bearer synthetic"}, {"cookie": "invalid"}, {"upgrade": "websocket"},
                       {"proxy-authorization": "invalid"}, {"content-length": "65537"}, {"content-type": "text/plain"}):
-            self.assertFalse(self.evaluate(expression, {"request": dict(request, headers=headers | extra), "source": {}}))
+            self.assertFalse(self.evaluate(expression, {"request": dict(request, headers=headers | extra), "source": peer}))
         for bad in ({"pathAndQuery": path + "?target=other"}, {"method": "CONNECT"}, {"method": "GET"}):
-            self.assertFalse(self.evaluate(expression, {"request": request | bad, "source": {}}))
-        self.assertFalse(self.evaluate(expression, {"request": request, "source": {"connectHeaders": {"host": "other"}}}))
+            self.assertFalse(self.evaluate(expression, {"request": request | bad, "source": peer}))
 
     def test_websocket_routes_use_only_effective_model_credentials(self):
         values = binding_values()
@@ -133,7 +194,11 @@ class GroupedGatewayTests(unittest.TestCase):
                 request = {"method": "GET", "path": path, "pathAndQuery": path, "headers": {
                     "upgrade": "websocket", "connection": "Upgrade", "sec-websocket-version": "13",
                     "sec-websocket-key": "a" * 22 + "==", "authorization": "Bearer synthetic"}}
-                self.assertEqual(self.evaluate(expression, {"request": request, "source": {}}), path == current)
+                peer = {"subjectCn": "monitor-agentgateway-extproc"}
+                self.assertEqual(self.evaluate(expression, {"request": request, "source": peer}), path == current)
+                if path == current:
+                    for other in ({}, {"subjectCn": "other"}, {**peer, "connectHeaders": {"host": "other"}}):
+                        self.assertFalse(self.evaluate(expression, {"request": request, "source": other}))
 
         values["infraAgentgatewayWrapperSecrets"]["providerCredentials"].pop("example-openai-key")
         missing = render("agentgateway", values)
