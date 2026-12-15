@@ -78,6 +78,67 @@ class GroupedGatewayTests(unittest.TestCase):
                 for direction, port in [("ingress", 9001), ("egress", 8083)]:
                     self.assertEqual(port in {p["port"] for r in policy[direction] for p in r.get("ports", [])}, enabled)
 
+    def test_copilot_websocket_pins_each_opted_in_origin(self):
+        values = yaml.safe_load((ROOT / "tests/live/agentgateway/controller/chat-values.yaml").read_text())
+        binding, = values["external-subscription-providers"]
+        hosts = ["api.githubcopilot.com", "api.business.githubcopilot.com"]
+        values["aiGateway"]["copilotProxy"]["inferenceHosts"] = hosts
+        subscription = "remote/github/copilot/subscription"
+        grant = f"model:{subscription}:invoke"
+        values["authKeycloak"]["agentgatewayClientRoles"].append(grant)
+        fixed, = binding["models"]
+        fixed["profiles"] = ["github-copilot-chat-v1"]
+        binding["models"].append({"name": subscription})
+        binding["profiles"].append("github-copilot-messages-v1")
+        self.assertNotIn("ws-in-copilot-chat", render("agentgateway", values).stdout)
+
+        binding["websocket"] = True
+        rendered = render("agentgateway", values)
+        data = resource(rendered, "ConfigMap", "monitor-agentgateway-extproc-websocket")["data"]
+        config = json.loads(data["bindings.json"])
+        self.assertEqual(set(config["bindings"]), {f"copilot-chat:{host}" for host in hosts})
+        roles = resource(rendered, "ConfigMap", "agentgateway-access-catalog")["data"]["values.yaml"]
+        self.assertNotIn(grant, roles)
+        routes = {d["metadata"]["name"]: d["spec"] for d in documents(rendered)
+                  if d["kind"] == "HTTPRoute" and d["metadata"]["name"].startswith(("ws-in-", "ws-out-"))}
+        self.assertEqual(len(routes), 4)
+        for host in hosts:
+            row = config["bindings"][f"copilot-chat:{host}"]
+            self.assertEqual(row["upstream_authority"], host)
+            self.assertEqual(row["paths"], {"forward_proxy:override": "/responses"})
+            self.assertEqual(row["model_bindings"][subscription]["required_permissions"], ["llm:invoke", grant])
+            # Keep even ineligible aliases reserved so they cannot fall through to subscription.
+            self.assertEqual(row["model_bindings"][fixed["name"]]["allowed_profiles"], fixed["profiles"])
+            name, = [n for n, r in routes.items() if r.get("hostnames") == [host]]
+            listener = host.replace(".", "-")
+            self.assertEqual(routes[name]["parentRefs"], [{"name": "copilot-forward-proxy", "sectionName": listener}])
+            self.assertEqual(routes[name]["rules"][0]["matches"],
+                             [{"method": "GET", "path": {"type": "Exact", "value": "/responses"}}])
+            pre = resource(rendered, "AgentgatewayPolicy", f"ai-admission-copilot-{listener}")["spec"]["traffic"]
+            self.assertIn('"/responses"', pre["authorization"]["policy"]["matchExpressions"][0])
+            traffic = resource(rendered, "AgentgatewayPolicy", name)["spec"]["traffic"]
+            handoff = traffic["transformation"]["request"]["set"][0]["value"]
+            self.assertIn('"binding_id": "copilot-chat"', handoff)
+            self.assertIn(f'"upstream_authority": "{host}"', handoff)
+            path = f"/ws/{config['policy_revision']}/copilot-chat/override/{host}"
+            name, = [n for n, r in routes.items() if r["rules"][0]["matches"] ==
+                     [{"method": "GET", "path": {"type": "Exact", "value": path}}]]
+            rule, = routes[name]["rules"]
+            self.assertEqual(rule["filters"][0]["urlRewrite"], {
+                "hostname": host, "path": {"type": "ReplaceFullPath", "replaceFullPath": "/responses"}})
+            backend = resource(rendered, "AgentgatewayBackend", rule["backendRefs"][0]["name"])["spec"]
+            self.assertEqual(backend["static"], {"host": host, "port": 443})
+            self.assertEqual(backend["policies"]["tls"], {"sni": host, "verifySubjectAltNames": [host]})
+            self.assertEqual(backend["policies"]["auth"], {"passthrough": {}})
+            traffic = resource(rendered, "AgentgatewayPolicy", name)["spec"]["traffic"]
+            expression, = traffic["authorization"]["policy"]["matchExpressions"]
+            for credential, allowed in [("Bearer tid=fixture;exp=1:signature", True), ("token fixture", False)]:
+                request = {"method": "GET", "path": path, "pathAndQuery": path, "headers": {
+                    "upgrade": "websocket", "connection": "Upgrade", "sec-websocket-version": "13",
+                    "sec-websocket-key": "a" * 22 + "==", "authorization": credential}}
+                self.assertEqual(self.evaluate(expression, {
+                    "request": request, "source": {"subjectCn": "monitor-agentgateway-extproc"}}), allowed)
+
     def test_private_websocket_listener_requires_client_ca_and_scoped_server_certificate(self):
         values = binding_values()
         values["external-api-providers"][0]["websocket"] = True

@@ -1,5 +1,5 @@
 {{- if .Values.aiGateway.enabled }}
-{{- $bindings := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- $bindings := include "infra-agentgateway.routeBindings" . | fromJsonArray }}
 {{- $revision := include "infra-agentgateway.aiRevision" . }}
 {{- $listeners := list }}
 {{- $apiBindings := list }}

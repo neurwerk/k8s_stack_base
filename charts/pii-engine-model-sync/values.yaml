@@ -1,7 +1,7 @@
 # IMAGE SOURCE: owned service
 # Built by the pii_engine repository and pinned here.
 monitorPiiEngine:
-  image: ghcr.io/neurwerk/k8s-stack-pii-engine:0.20.0@sha256:4e5e5f6b55b0c2e479eb1229610d35c57f2a498f01e56a5dac7e20692b6568f6
+  image: ghcr.io/neurwerk/k8s-stack-pii-engine:0.21.0@sha256:11cceaf0e6b77e65561cb5c26c90c4b8868a3e366f8bc0bae9c1a8dea23ff09c
   resources:
     requests:
       cpu: 1000m
@@ -17,7 +17,7 @@ monitorPiiEngine:
     manifestSha256: a24eb93bc245e220f76ac010a57cf540a6399b2046b2782a07035ae660cc3926
     referencePath: /cache/desired-bundle.json
   modelSync:
-    image: ghcr.io/neurwerk/k8s-stack-pii-engine:0.20.0@sha256:4e5e5f6b55b0c2e479eb1229610d35c57f2a498f01e56a5dac7e20692b6568f6
+    image: ghcr.io/neurwerk/k8s-stack-pii-engine:0.21.0@sha256:11cceaf0e6b77e65561cb5c26c90c4b8868a3e366f8bc0bae9c1a8dea23ff09c
     schedule: "*/15 * * * *"
     bucket: pii-models
     rgwTargetPort: 8080

@@ -1,8 +1,10 @@
 {{- if .Values.aiGateway.enabled }}
 {{- $revision := include "infra-agentgateway.aiRevision" . }}
-{{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- range $binding := include "infra-agentgateway.routeBindings" . | fromJsonArray }}
+{{- $origin := $binding.host }}
+{{- $suffix := $binding.routeSuffix | default "" }}
 {{- $entries := $binding.apiEntries }}
-{{- if $binding.copilot }}{{ $entries = list (dict "name" "copilot" "mode" "forward_proxy" "listener" (replace "." "-" $binding.host) "prefix" "/") }}{{ end }}
+{{- if $binding.copilot }}{{ $entries = list (dict "name" (printf "copilot%s" $suffix) "mode" "forward_proxy" "listener" (replace "." "-" $origin) "prefix" "/") }}{{ end }}
 {{- if $binding.inspect }}{{ $entries = append $entries (dict "name" "proxy" "mode" "forward_proxy" "listener" (printf "inspect-%s" $binding.id) "prefix" "/") }}{{ end }}
 {{- $innerExpression := include "infra-agentgateway.destinationPolicyExpression" $binding }}
 {{- if gt (len $innerExpression) 16384 }}{{ fail "v6 destination_policy exceeds native metadata limit" }}{{ end }}
@@ -51,7 +53,9 @@ spec:
             {{- $authorization | nindent 12 }}
             {{- if $binding.copilot }}
             && request.pathAndQuery == metadata.neurwerk_identity.path && !has(jwt.sub) &&
+            {{- if not $binding.subscription }}
             json(request.body).with(body, !("tools" in body) || body.tools == []) &&
+            {{- end }}
             size(metadata.neurwerk_identity.stripped_credential_headers) == 0
             {{- end }}
     # Disable retries explicitly, including inherited Gateway retry settings.
@@ -114,9 +118,12 @@ spec:
 {{- range $model := $binding.models }}
 {{- $piiPolicy := dict "enabled" (ne $model.piiMode "disabled") }}
 {{- if eq $model.piiMode "observe" }}{{ $_ := set $piiPolicy "observe" true }}{{ end }}
-{{- $name := printf "ai-%s-%s" $binding.id (sha256sum $model.name | trunc 12) }}
+{{- $target := $model.name }}
+{{- if $suffix }}{{ $target = printf "%s:%s" $origin $model.name }}{{ end }}
+{{- $name := printf "ai-%s-%s" $binding.id (sha256sum $target | trunc 12) }}
+{{- $dynamic := eq $model.name ($binding.subscription | default "") }}
 {{- $matches := list $model.name }}
-{{- if $binding.copilot }}{{ $matches = list $model.upstreamModel }}{{ end }}
+{{- if and $binding.copilot (not $dynamic) }}{{ $matches = list $model.upstreamModel }}{{ end }}
 {{/* Google selects by URL before consulting body.model. Its unique upstream-name
 alias needs the same exact virtual route; it is not a second catalog destination. */}}
 {{- if eq $binding.provider "Gemini" }}{{ $matches = list $model.name $model.upstreamModel | uniq }}{{ end }}
@@ -194,11 +201,26 @@ spec:
       policy:
         matchExpressions:
           - >-
+            {{- if $dynamic }}
+            {{- $reserved := list }}
+            {{- range $binding.models }}
+            {{- if ne .name $model.name }}
+            {{- $reserved = append $reserved .upstreamModel }}
+            {{- if regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` .name }}{{ $reserved = append $reserved .name }}{{ end }}
+            {{- end }}
+            {{- end }}
+            {{- if gt (len (toJson (uniq $reserved))) 14000 }}{{ fail "reserved Copilot aliases exceed the model authorization budget" }}{{ end }}
+            extproc["neurwerk.request_context"].with(c,
+              c.requested_model == c.resolved_model &&
+              c.resolved_model.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$") &&
+              !(c.resolved_model in {{ $reserved | uniq | toJson }})) &&
+            {{- else }}
             extproc["neurwerk.request_context"].resolved_model == {{ $model.upstreamModel | toJson }} &&
+            extproc["neurwerk.request_context"].requested_model in {{ list $model.name $model.upstreamModel | uniq | toJson }} &&
+            {{- end }}
             extproc["neurwerk.request_context"].destination_id == {{ $model.name | toJson }} &&
             extproc["neurwerk.request_context"].dispatch_destination_id == {{ $model.name | toJson }} &&
             extproc["neurwerk.request_context"].dispatch_binding_id == {{ $binding.id | toJson }} &&
-            extproc["neurwerk.request_context"].requested_model in {{ list $model.name $model.upstreamModel | uniq | toJson }} &&
             metadata.neurwerk_admission.all(k, extproc["neurwerk.request_context"][k] == metadata.neurwerk_admission[k]) &&
             metadata.neurwerk_admission.binding_id == {{ $binding.id | toJson }} &&
             metadata.neurwerk_admission.provider_credential_source == {{ $source | toJson }} &&
@@ -210,14 +232,21 @@ spec:
             && metadata.neurwerk_admission.upstream_authority == {{ $binding.host | toJson }}
             && extproc["neurwerk.request_context"].request_text_inspection == "scanned"
             && extproc["neurwerk.request_context"].target_credential_mode == "override"
+            && metadata.neurwerk_admission.protocol_profile in {{ $model.profiles | default $binding.profiles | toJson }}
+            {{- if not $dynamic }}
             && extproc["neurwerk.request_context"].requested_model == {{ $model.upstreamModel | toJson }}
+            {{- end }}
             {{- end }}
             {{- if eq $source "global" }}
             && {{ printf "provider:%s:global-use" $binding.providerId | toJson }} in metadata.neurwerk_admission.permissions
             {{- end }}
     transformations:
       - field: model
+        {{- if $dynamic }}
+        expression: 'extproc["neurwerk.request_context"].resolved_model'
+        {{- else }}
         expression: {{ $model.upstreamModel | toJson | squote }}
+        {{- end }}
 {{- end }}
 {{- if and $binding.localReroute (has "global" $model.configuredCredentialSources) }}
 {{- $target := $binding.localRerouteBackend }}

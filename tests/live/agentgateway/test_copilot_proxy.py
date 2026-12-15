@@ -143,15 +143,16 @@ class CopilotProxyTest(unittest.TestCase):
         binary = Path(os.environ["AGENTGATEWAY_BIN"]).resolve()
         self.assertEqual(hashlib.sha256(binary.read_bytes()).hexdigest(), SHA256)
         hostname = "api.githubcopilot.com"
+        business = "api.business.githubcopilot.com"
         values = {"aiGateway": {"proxy": {"signerSecretName": "test-signer"}, "copilotProxy": {
             "enabled": True, "hostname": "private.example.test", "nodeName": "fixture-node", "hostIP": "100.64.0.8",
-            "allowedSourceCIDRs": ["100.64.0.9/32"], "inferenceHosts": [hostname],
+            "allowedSourceCIDRs": ["100.64.0.9/32"], "inferenceHosts": [hostname, business],
         }}}
         rendered = render("agentgateway", values)
         params = resource(rendered, "AgentgatewayParameters", "copilot-forward-proxy")["spec"]
         config = params["rawConfig"]
         gateway = resource(rendered, "Gateway", "copilot-forward-proxy")
-        self.assertEqual({l.get("hostname") for l in gateway["spec"]["listeners"]}, {None, hostname, "api.github.com"})
+        self.assertEqual({l.get("hostname") for l in gateway["spec"]["listeners"]}, {None, hostname, business, "api.github.com"})
         self.assertEqual(gateway["metadata"]["annotations"]["agentgateway.dev/internal-ports"], "443,3129")
 
         calls = []
@@ -199,7 +200,7 @@ class CopilotProxyTest(unittest.TestCase):
             del config["gateways"]["tunnel"]
             inner = {"port": 443, "mode": "internal", "protocol": "TLS", "listeners": []}
             config["binds"] = [{"port": tunnel, "tunnelProtocol": "connect", "listeners": []}, inner]
-            for host in (hostname, "api.github.com"):
+            for host in (hostname, business, "api.github.com"):
                 section = host.replace(".", "-")
                 read = resource(rendered, "AgentgatewayPolicy", f"copilot-read-{section}")["spec"]["traffic"]
                 target = resource(rendered, "AgentgatewayBackend", f"copilot-read-{section}")["spec"]["policies"]
@@ -231,6 +232,10 @@ class CopilotProxyTest(unittest.TestCase):
                                 time.sleep(0.05)
                         for host, route, credential, status in [
                             (hostname, "/models", "Bearer tid=upstream-marker;exp=1:sig", 200),
+                            (business, "/meta", "Bearer upstream-marker", 200),
+                            (business, "/meta?context=denied", "Bearer denied-marker", 403),
+                            (business, "/meta/extra", "Bearer denied-marker", 403),
+                            ("api.github.com", "/meta", "token denied-marker", 403),
                             ("api.github.com", "/copilot_internal/v2/token", "token test", 200),
                             ("api.github.com", "/copilot_internal/user", "token test", 200),
                             (hostname, "/models/session/intent", "Bearer test", 403),
@@ -242,14 +247,20 @@ class CopilotProxyTest(unittest.TestCase):
                         ]:
                             with self.subTest(host=host, path=route):
                                 calls.clear()
+                                versions = (
+                                    {"editor-version": "VisualStudio/18.13.1+12511.8",
+                                     "editor-plugin-version": "copilot-chat/18.13.1102+ec7dac2766",
+                                     "copilot-integration-id": "vs-chat"} if host == business else
+                                    {"editor-version": "vscode/1.123.4", "editor-plugin-version": "copilot-chat/1.22.3",
+                                     "copilot-integration-id": "vscode-chat"}
+                                )
                                 conn = http.client.HTTPSConnection("127.0.0.1", ingress, timeout=3, context=tls, source_address=("127.0.0.2", 0))
                                 conn.set_tunnel(host, 443, headers={"Proxy-Authorization": "Basic dGVzdDp0ZXN0"})
                                 try:
                                     conn.request("GET", route, headers={
                                         "Host": host, "Authorization": credential, "X-Agent-Task-Id": "header-marker",
                                         "Accept": "header-marker", "User-Agent": "header-marker", "OpenAI-Intent": "model-access",
-                                        "Editor-Version": "vscode/1.123.4", "Editor-Plugin-Version": "copilot-chat/1.22.3",
-                                        "X-GitHub-Api-Version": "2025-10-01", "Copilot-Integration-Id": "vscode-chat",
+                                        "X-GitHub-Api-Version": "2025-10-01", **versions,
                                     })
                                     response = conn.getresponse()
                                     self.assertEqual(response.status, status)
@@ -261,9 +272,8 @@ class CopilotProxyTest(unittest.TestCase):
                                     received_path, headers = calls[0]
                                     self.assertEqual(received_path, route)
                                     expected = {"host": host, "authorization": credential, "accept": "application/json",
-                                                "user-agent": "Neurwerk-Copilot-Proxy", "editor-version": "vscode/1.123.4",
-                                                "editor-plugin-version": "copilot-chat/1.22.3", "x-github-api-version": "2025-10-01",
-                                                "copilot-integration-id": "vscode-chat"}
+                                                "user-agent": "Neurwerk-Copilot-Proxy", "x-github-api-version": "2025-10-01",
+                                                **versions}
                                     self.assertCountEqual([k for k, _ in headers], expected.keys())
                                     self.assertTrue(dict(headers) == expected, "unexpected upstream header value")
                         for name in ("Editor-Version", "Editor-Plugin-Version", "X-GitHub-Api-Version",

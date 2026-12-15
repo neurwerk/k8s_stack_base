@@ -1,4 +1,4 @@
-{{- $bindings := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- $bindings := include "infra-agentgateway.routeBindings" . | fromJsonArray }}
 {{- $revision := include "infra-agentgateway.aiRevision" . }}
 {{- $policies := dict }}
 {{- if include "infra-agentgateway.websocketEnabled" $bindings }}
@@ -67,6 +67,7 @@ spec:
 {{- end }}
 {{- range $binding := $bindings }}
 {{- if not $binding.wsEntries }}{{ continue }}{{ end }}
+{{- $suffix := $binding.routeSuffix | default "" }}
 {{- $paths := dict }}
 {{- $sources := dict }}
 {{- $credentials := dict }}
@@ -85,7 +86,7 @@ spec:
 {{- $_ := set $paths (printf "%s:%s" $entry.mode $entry.source) $entry.path }}
 {{- $_ := set $sources $entry.source true }}
 {{- $proxy := eq $entry.mode "forward_proxy" }}
-{{- $name := printf "ws-in-%s-%s" $binding.id $entry.name }}
+{{- $name := printf "ws-in-%s-%s%s" $binding.id $entry.name $suffix }}
 {{- $context := dict "root" $ "binding" $binding "entry" $entry "operation" $entry.operation "websocket" true "allowed" (concat $handshake $strip $discard) }}
 {{- $auth := include "infra-agentgateway.websocketAuthorization" $context }}
 {{- if gt (len $auth) 16384 }}{{ fail "websocket route exceeds native authorization limit" }}{{ end }}
@@ -143,15 +144,18 @@ spec:
     "model_bindings" $binding.modelBindings "reroute_targets" $binding.rerouteTargets
     "credential_sources" $credentials "subscription" (or ($binding.copilot | default false) (eq $binding.billingMode "included"))
     "upstream_authority" (ternary $binding.host nil ($binding.copilot | default false)) }}
-{{- $_ := set $policies $binding.id $policy }}
+{{- $key := $binding.id }}
+{{- if $binding.copilot }}{{ $key = printf "%s:%s" $key $binding.host }}{{ end }}
+{{- $_ := set $policies $key $policy }}
 {{- $url := urlParse $binding.upstreamURL }}
 {{- $port := 443 }}
 {{- if contains ":" $url.host }}{{ $port = last (splitList ":" $url.host) | int }}{{ end }}
 {{- $path := printf "%s/responses" (trimSuffix "/" $url.path) }}
 {{- if gt (len $path) 1024 }}{{ fail "websocket upstream path exceeds HTTPRoute limit" }}{{ end }}
 {{- range $source := keys $sources | sortAlpha }}
-{{- $name := printf "ws-out-%s-%s" $binding.id $source }}
+{{- $name := printf "ws-out-%s-%s%s" $binding.id $source $suffix }}
 {{- $private := printf "/ws/%s/%s/%s" $revision $binding.id $source }}
+{{- if $binding.copilot }}{{ $private = printf "%s/%s" $private $binding.host }}{{ end }}
 {{/* A stale route must never resolve to the next revision's provider during reconciliation. */}}
 {{- $backend := printf "ws-out-%s" (sha256sum $private | trunc 56) }}
 ---
