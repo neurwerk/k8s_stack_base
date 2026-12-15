@@ -489,7 +489,7 @@ spec:
       appVersion: 0.13.0
     - path: charts/kube-prometheus-stack
       name: monitor-kube-prometheus-stack
-      version: 2.0.1
+      version: 2.1.0
       appVersion: 0.94.2
       dependencyLock:
         digest: sha256:f43da17012d72c38c668f885c0be2937b93637e7aea26dc2d20796e11d284b0c

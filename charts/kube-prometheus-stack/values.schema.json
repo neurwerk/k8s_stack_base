@@ -5,6 +5,26 @@
     "monitorKubePrometheusStack": {
       "type": "object",
       "properties": {
+        "physicalHosts": {
+          "type": "object",
+          "maxProperties": 64,
+          "propertyNames": {"pattern": "^[a-z0-9]([a-z0-9-]{0,43}[a-z0-9])?$"},
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["address"],
+            "properties": {
+              "address": {
+                "type": "string",
+                "format": "ipv4",
+                "pattern": "^(10\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|192\\.168\\.)[0-9.]+$"
+              },
+              "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+              "scrape": {"type": "boolean"},
+              "chassisTextfileAverageSeconds": {"type": "integer", "minimum": 1, "maximum": 86400}
+            }
+          }
+        },
         "alerting": {
           "type": "object",
           "properties": {

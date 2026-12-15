@@ -12,6 +12,10 @@
 # =============================================================================
 
 monitorKubePrometheusStack:
+  # Keyed by Studio server ID. Stage address and optional port (default 9100),
+  # then enable scrape after stack-setup import and ExternalSecret readiness.
+  # Set chassisTextfileAverageSeconds only for chassis.prom power collectors.
+  physicalHosts: {}
   alerting:
     applications:
       enabled: true
