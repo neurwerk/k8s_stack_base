@@ -175,6 +175,13 @@ spec:
                 {{- end }}
                 {{- end }}
             response:
+              # Only the observed transport reaches telemetry, never the header value.
+              metadata:
+                neurwerk_transport: >-
+                  default(response.code != 101 && size(response.headers.raw()["content-type"]) == 1 ?
+                    (response.headers["content-type"].matches("(?i)^text/event-stream[ ]*(;[^,]*)?$") ? "sse" :
+                     response.headers["content-type"].matches("(?i)^application/([a-z0-9.+-]+[+])?json[ ]*(;[^,]*)?$") ? "http" : null)
+                    : null, null)
               set:
                 - name: x-request-id
                   value: 'metadata.neurwerk_identity.request_id'
