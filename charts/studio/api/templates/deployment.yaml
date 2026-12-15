@@ -181,6 +181,20 @@ spec:
               value: {{ .Values.frontendStudio.api.agentgatewayAdminUrl | quote }}
             - name: K8S_STUDIO_USAGE_TIMEZONE
               value: {{ .Values.frontendStudio.api.usageTimezone | quote }}
+            {{- $monitoring := .Values.frontendStudio.api.monitoring }}
+            {{- if $monitoring.enabled }}
+            {{- range $id, $server := $monitoring.servers }}
+            {{- if and $server.host (ne (dig $server.host "kind" "" $monitoring.servers) "physical") }}
+            {{- fail (printf "Studio monitoring: %s must reference a physical host" $id) }}
+            {{- end }}
+            {{- end }}
+            {{- $config := dict "url" "http://monitor-kube-prometheus-st-prometheus.monitor-kube-prometheus-stack.svc.cluster.local:9090" "servers" $monitoring.servers }}
+            {{- with $monitoring.electricity }}
+            {{- $_ := set $config "electricity" (dict "currency" .currency "price_per_kwh" .pricePerKwh) }}
+            {{- end }}
+            - name: K8S_STUDIO_MONITORING
+              value: {{ $config | mustToJson | quote }}
+            {{- end }}
             {{- if .Values.frontendStudio.usage.enabled }}
             - name: K8S_STUDIO_USAGE_POSTGRES_HOST
               value: {{ .Values.frontendStudio.api.postgres.host | quote }}
