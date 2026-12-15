@@ -13,6 +13,7 @@
 {{- $_ := set $fields (printf "neurwerk.%s" $field) (printf "has(metadata.neurwerk_identity) && has(metadata.neurwerk_identity.%s) ? metadata.neurwerk_identity.%s : has(metadata.neurwerk_admission) && has(metadata.neurwerk_admission.%s) ? metadata.neurwerk_admission.%s : null" $field $field $field $field) -}}
 {{- end -}}
 {{- $_ := set $fields "neurwerk.matched_route" `has(proxy.route.name) ? proxy.route.name : null` -}}
+{{- $_ := set $fields "neurwerk.transport" `has(metadata.neurwerk_admission) && has(metadata.neurwerk_transport) && metadata.neurwerk_transport in ["http", "sse"] ? metadata.neurwerk_transport : null` -}}
 {{- range $field := list "destination_id" "requested_model" "resolved_model" "dispatch_binding_id" "dispatch_destination_id" -}}
 {{- $_ := set $fields (printf "neurwerk.%s" $field) (printf `has(metadata.neurwerk_admission) && extproc != null && "neurwerk.request_context" in extproc && has(extproc["neurwerk.request_context"].%s) ? extproc["neurwerk.request_context"].%s : null` $field $field) -}}
 {{- end -}}
@@ -21,12 +22,20 @@
 {{- $_ := set $fields (printf "neurwerk.%s" $field) (printf `has(metadata.neurwerk_admission) && extproc != null && "neurwerk.request_context" in extproc && has(extproc["neurwerk.request_context"].%s) ? extproc["neurwerk.request_context"].%s : "unknown"` $field $field) -}}
 {{- end -}}
 {{- $includedBindings := list -}}
+{{- $localBindings := list -}}
 {{- if .Values.aiGateway.enabled -}}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray -}}
-{{- if eq ($binding.billingMode | default "") "included" -}}
+{{/* Copilot routes are validated as subscription-only. Codex requires explicit coverage. */}}
+{{- if or $binding.copilot (eq ($binding.billingMode | default "") "included") -}}
 {{- $includedBindings = append $includedBindings $binding.id -}}
+{{- else if $binding.local -}}
+{{- $localBindings = append $localBindings $binding.id -}}
 {{- end -}}
 {{- end -}}
+{{- end -}}
+{{- if $localBindings -}}
+{{- $existing := get $fields "neurwerk.billing_classification" -}}
+{{- $_ := set $fields "neurwerk.billing_classification" (printf `has(metadata.neurwerk_admission) && extproc != null && "neurwerk.request_context" in extproc && has(extproc["neurwerk.request_context"].dispatch_binding_id) && extproc["neurwerk.request_context"].dispatch_binding_id in %s ? "self_hosted" : (%s)` ($localBindings | toJson) $existing) -}}
 {{- end -}}
 {{- if $includedBindings -}}
 {{- $existing := get $fields "neurwerk.billing_classification" -}}
