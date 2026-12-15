@@ -8,6 +8,29 @@
         "api": {
           "type": "object",
           "properties": {
+            "monitoring": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["enabled", "servers"],
+              "properties": {
+                "enabled": {"type": "boolean"},
+                "servers": {
+                  "type": "object",
+                  "maxProperties": 64,
+                  "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]{0,62}$"},
+                  "additionalProperties": {"$ref": "#/definitions/monitoringServer"}
+                },
+                "electricity": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["currency", "pricePerKwh"],
+                  "properties": {
+                    "currency": {"type": "string", "pattern": "^[A-Z]{3}$"},
+                    "pricePerKwh": {"type": "number", "minimum": 0}
+                  }
+                }
+              }
+            },
             "downloads": {
               "type": "object",
               "propertyNames": {"pattern": "^[a-z0-9][a-z0-9-]*$"},
@@ -42,6 +65,22 @@
     }
   },
   "definitions": {
+    "monitoringServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "name"],
+      "properties": {
+        "kind": {"enum": ["physical", "vm"]},
+        "name": {"type": "string", "minLength": 1, "maxLength": 80},
+        "host": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"},
+        "node": {"type": "boolean"},
+        "gpu": {"type": "boolean"},
+        "power": {"type": "boolean"}
+      },
+      "if": {"properties": {"kind": {"const": "physical"}}},
+      "then": {"not": {"required": ["host"]}},
+      "else": {"properties": {"power": {"const": false}}}
+    },
     "downloadText": {"type": "string", "pattern": "\\S"},
     "downloadEntry": {
       "type": "object",

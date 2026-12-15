@@ -82,6 +82,19 @@ spec:
       ports:
         - port: 9200
           protocol: TCP
+    {{- if .Values.frontendStudio.api.monitoring.enabled }}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitor-kube-prometheus-stack
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: prometheus
+              operator.prometheus.io/name: monitor-kube-prometheus-st
+      ports:
+        - port: 9090
+          protocol: TCP
+    {{- end }}
     {{- if .Values.frontendStudio.api.llmLogs.enabled }}
     - to:
         - namespaceSelector:

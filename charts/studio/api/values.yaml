@@ -31,6 +31,14 @@ frontendStudio:
   apiImage: "ghcr.io/neurwerk/k8s-stack-studio-api:0.34.0@sha256:9da71f885c7a9acda3baf569b5e2e6c071920c094ab68b88daa8860ec9828710"
   api:
     replicas: 1
+    monitoring:
+      enabled: false
+      # Keys match the studio_server scrape label. Enable only installed exporters.
+      # node: Node Exporter, gpu: DCGM, power: one studio_host_power_watts series.
+      servers: {}
+      #   host-a: {name: "Host A", kind: physical, node: true, gpu: true, power: true}
+      #   guest-a: {name: "Guest A", kind: vm, host: host-a, node: true}
+      # electricity: {currency: EUR, pricePerKwh: 0.30}
     # Client-approved Downloads entries, keyed by unique ID so product values merge.
     # Each entry has a title and an HTML description (paragraphs, lists, headings,
     # emphasis, code and links). Use <a href="/path"> for local downloads; external
