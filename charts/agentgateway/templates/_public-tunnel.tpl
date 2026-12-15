@@ -5,6 +5,7 @@
 {{- $hosts := concat $cfg.inferenceHosts $mcp.approvedHosts (list
   "api.github.com" "api.githubcopilot.com" "api.individual.githubcopilot.com"
   "api.business.githubcopilot.com" "api.enterprise.githubcopilot.com"
+  "copilot-proxy.githubusercontent.com" "proxy.business.githubcopilot.com" "proxy.individual.githubcopilot.com"
   "api.openai.com" "chatgpt.com" "api.anthropic.com" "generativelanguage.googleapis.com" "openrouter.ai"
   $cfg.hostname .Values.aiGateway.proxy.hostname .Values.infraAgentgatewayWrapper.hostname) -}}
 {{- range $group := list "external-api-providers" "external-subscription-providers" "self-hosted-api-providers" -}}

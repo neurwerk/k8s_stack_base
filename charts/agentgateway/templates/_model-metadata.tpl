@@ -6,15 +6,21 @@ Keep the actual expression bounded, not the expanded runtime metadata map. */}}
 {{- else -}}
 {{- $names := keys .modelBindings | sortAlpha -}}
 {{- $rows := list -}}
+{{- $profiles := "" -}}
 {{- range $index, $name := $names -}}
 {{- $model := get $.modelBindings $name -}}
 {{- $permissions := list -}}
 {{- range $permission := $model.required_permissions -}}
 {{- $permissions = append $permissions (ternary "null" (toJson $permission) (eq $permission (printf "model:%s:invoke" $name))) -}}
 {{- end -}}
-{{- $rows = append $rows (printf `names[%d]:[%s,[%s],%s,%s,%d,%s]` $index (toJson $model.upstream_model) (join "," $permissions) (toJson $model.content_tracing_enabled) (toJson ($model.allowed_reroutes | default list)) $index (toJson $model.normalize_stream_created)) -}}
+{{- $extra := "" -}}
+{{- if $.copilot -}}
+{{- $extra = printf ",%s" (toJson ($model.allowed_profiles | default list)) -}}
+{{- $profiles = `, "allowed_profiles": v[6]` -}}
 {{- end -}}
-{{- $expression := printf `%s.with(names, {%s}.mapValues(v, {"upstream_model": v[0], "required_permissions": v[1].map(p, p == null ? "model:" + names[v[4]] + ":invoke" : p), "content_tracing_enabled": v[2], "allowed_reroutes": v[3], "normalize_stream_created": v[5]}))` (toJson $names) (join "," $rows) -}}
+{{- $rows = append $rows (printf `names[%d]:[%s,[%s],%s,%s,%d,%s%s]` $index (toJson $model.upstream_model) (join "," $permissions) (toJson $model.content_tracing_enabled) (toJson ($model.allowed_reroutes | default list)) $index (toJson $model.normalize_stream_created) $extra) -}}
+{{- end -}}
+{{- $expression := printf `%s.with(names, {%s}.mapValues(v, {"upstream_model": v[0], "required_permissions": v[1].map(p, p == null ? "model:" + names[v[4]] + ":invoke" : p), "content_tracing_enabled": v[2], "allowed_reroutes": v[3], "normalize_stream_created": v[5]%s}))` (toJson $names) (join "," $rows) $profiles -}}
 {{- if gt (len $expression) 16384 }}{{ fail "model bindings exceed native 16384-character expression limit" }}{{ end -}}
 {{- $expression -}}
 {{- end -}}

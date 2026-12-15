@@ -6,10 +6,12 @@
 {{- $ingress = printf `(%s || (has(destination.hostname) && destination.hostname == %s))` $ingress ($https.hostname | toJson) }}
 {{- end }}
 {{- $traceChat := false }}
+{{- $copilotProfiles := list }}
 {{- $inspectedBindings := list }}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
 {{- if $binding.inspect }}{{ $inspectedBindings = append $inspectedBindings $binding.id }}{{ end }}
 {{- if $binding.copilot }}
+{{- range $binding.operations }}{{ $copilotProfiles = append $copilotProfiles .profile }}{{ end }}
 {{- range $binding.models }}{{ if .contentTracingEnabled }}{{ $traceChat = true }}{{ end }}{{ end }}
 {{- end }}
 {{- end }}
@@ -96,7 +98,7 @@ spec:
     # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
     # Gate the TCP peer first. The only reachable backend is our loopback socket.
     frontendPolicies:
-      {{- if and $inspectedBindings .Values.guardrails.llmPolicyEngine.enabled }}
+      {{- if and (or $inspectedBindings $copilotProfiles) .Values.guardrails.llmPolicyEngine.enabled }}
       http:
         maxBufferSize: {{ include "infra-agentgateway.inspectionBufferSize" . }}
       {{- end }}
@@ -127,7 +129,7 @@ spec:
           ({{ $inspected }}) ||
           {{- end }}
           has(metadata.neurwerk_admission) && metadata.neurwerk_admission.provider_id == "github-copilot" &&
-          metadata.neurwerk_admission.protocol_profile in ["github-copilot-chat-v1", "github-copilot-responses-v1"] &&
+          metadata.neurwerk_admission.protocol_profile in {{ $copilotProfiles | uniq | toJson }} &&
           has(proxy.upstreamDuration) && !has(proxy.error) &&
           ({{ $scanned }})
         remove: [http.path, http.host, tls.sni, error, reason, src.addr, src.identity, trace.id, span.id]
