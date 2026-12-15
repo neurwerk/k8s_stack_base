@@ -102,7 +102,7 @@ spec:
     config:
       adminAddr: "0.0.0.0:15000"
       {{- if .Values.aiGateway.enabled }}
-      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-neurwerk-credential-mode, x-api-key, x-goog-api-key, api-key, cookie, set-cookie]
+      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-neurwerk-credential-mode, x-api-key, x-goog-api-key, api-key, cookie, set-cookie, x-neurwerk-ws-context, x-neurwerk-ws-proof, x-neurwerk-ws-check]
       {{- end }}
       standardAttributes:
         user: >-

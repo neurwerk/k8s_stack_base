@@ -548,6 +548,53 @@ class EndpointRoutingTests(unittest.TestCase):
         binding.pop("authSecret")
         cls.rendered = render("agentgateway", cls.values)
 
+    def test_codex_upgrade_requires_exact_native_path_and_frozen_override(self):
+        values = copy.deepcopy(self.values)
+        values["external-subscription-providers"][0].update(websocket=True, billingMode="included")
+        rendered = render("agentgateway", values)
+        config = json.loads(resource(rendered, "ConfigMap", "monitor-agentgateway-extproc-websocket")["data"]["bindings.json"])
+        self.assertTrue(config["bindings"]["openai"]["subscription"])
+        for listener, entry, mode, path in [
+            ("api-bindings", "api", "api", "/openai/codex/v1/responses"),
+            ("inspect-openai", "proxy", "forward_proxy", "/backend-api/codex/responses"),
+        ]:
+            with self.subTest(entry=entry):
+                name = f"ws-in-openai-{entry}"
+                rule, = resource(rendered, "HTTPRoute", name)["spec"]["rules"]
+                self.assertEqual(rule["matches"], [{"method": "GET", "path": {"type": "Exact", "value": path}}])
+                self.assertEqual(rule["backendRefs"], [{"name": "monitor-agentgateway-extproc-service",
+                                                        "namespace": "monitor-agentgateway-extproc", "port": 9001}])
+                traffic = resource(rendered, "AgentgatewayPolicy", name)["spec"]["traffic"]
+                admission = resource(rendered, "AgentgatewayPolicy", f"ai-admission-{listener}")["spec"]["traffic"]
+                gate = admission["authorization"]["policy"]["matchExpressions"][0]
+                auth = traffic["authorization"]["policy"]["matchExpressions"][0]
+                identity = {"contract_version": 1, "principal_id": "test-user", "credential_id": "test-key",
+                            "credential_kind": "personal", "permissions": ["llm:invoke"], "entry_mode": mode,
+                            "policy_revision": config["policy_revision"], "path": path, "method": "GET",
+                            "provider_credential_source": "override", "provider_headers": ["authorization"],
+                            "provider_header_counts": {"authorization": 1}}
+                request = {"method": "GET", "host": "chatgpt.com", "path": path, "pathAndQuery": path,
+                           "headers": {"upgrade": "websocket", "connection": "Upgrade", "sec-websocket-version": "13",
+                                       "sec-websocket-key": "a" * 22 + "==", "authorization": "Bearer synthetic"}}
+                proof = "2000000000." + "a" * 64
+                context = {"jwt": {}, "extauthz": dict(identity, key_proof=proof),
+                           "metadata": {"neurwerk_identity": identity}, "request": request}
+                self.assertTrue(self.evaluate(gate, context))
+                self.assertTrue(self.evaluate(auth, context))
+                for invalid in ({}, {"key_proof": ""}, {"key_proof": proof.upper()}, {"key_proof": proof[:-1]}):
+                    self.assertFalse(self.evaluate(auth, dict(context, extauthz={**identity, **invalid})))
+                for bad in ({"pathAndQuery": path + "?model=forged"}, {"method": "POST"},
+                            {"headers": dict(request["headers"], upgrade="other")}):
+                    changed = dict(context, request={**request, **bad})
+                    self.assertFalse(self.evaluate(gate, changed))
+                    self.assertFalse(self.evaluate(auth, changed))
+                for bad in ({"provider_headers": []}, {"provider_credential_source": "global"},
+                            {"policy_revision": "stale"}, {"entry_mode": "other"}):
+                    changed = dict(context, metadata={"neurwerk_identity": {**identity, **bad}})
+                    self.assertFalse(self.evaluate(auth, changed))
+                post = resource(rendered, "AgentgatewayPolicy", f"ai-openai-{entry}-processing")["spec"]["traffic"]
+                self.assertFalse(self.evaluate(post["authorization"]["policy"]["matchExpressions"][0], context))
+
     def test_exact_custom_path_admission_and_trusted_context(self):
         for listener, path, prefix in [
             ("api-bindings", "/openai/codex/v1/responses", "/openai/codex"),

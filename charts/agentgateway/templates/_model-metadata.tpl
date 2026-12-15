@@ -20,11 +20,16 @@ Keep the actual expression bounded, not the expanded runtime metadata map. */}}
 {{- end -}}
 {{- end -}}
 
-{{- define "infra-agentgateway.destinationPolicyExpression" -}}
+{{- define "infra-agentgateway.destinationPolicy" -}}
 {{- $pii := dict -}}
 {{- $selectors := dict "enforce" true "disabled" false "observe" "observe" -}}
 {{- range .models }}{{ $_ := set $pii .name (get $selectors .piiMode) }}{{ end -}}
-{{- $inner := merge (dict "contract_version" "4.1" "destination_kind" "model" "models" $pii) (deepCopy .attachmentPolicy) -}}
+{{- merge (dict "contract_version" "4.1" "destination_kind" "model" "models" $pii) (deepCopy .attachmentPolicy) | mustToJson -}}
+{{- end -}}
+
+{{- define "infra-agentgateway.destinationPolicyExpression" -}}
+{{- $inner := include "infra-agentgateway.destinationPolicy" . | fromJson -}}
+{{- $pii := $inner.models -}}
 {{- $literal := printf `%s.merge({"principal_id": metadata.neurwerk_identity.principal_id, "credential_context_version": metadata.neurwerk_identity.credential_context_version, "credential_id": metadata.neurwerk_identity.credential_id, "credential_kind": metadata.neurwerk_identity.credential_kind})` (toJson $inner) -}}
 {{- if le (len $literal) 16384 -}}
 {{- $literal -}}

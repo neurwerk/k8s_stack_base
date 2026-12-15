@@ -98,8 +98,12 @@ type(metadata.neurwerk_identity.principal_id) == string && size(metadata.neurwer
 
 {{- define "infra-agentgateway.routeAuthorization" -}}
 {{- $conditions := list -}}
+{{- if .websocket -}}
+{{- $conditions = list (printf `metadata.neurwerk_identity.path == %q && metadata.neurwerk_identity.method == "GET" && request.pathAndQuery == %q && %s` .entry.path .entry.path (include "infra-agentgateway.nativeWebSocketCondition" .root)) -}}
+{{- else -}}
 {{- range .binding.operations -}}
 {{- $conditions = append $conditions (printf "(%s)" (include "infra-agentgateway.routeOperationCondition" (dict "binding" $.binding "entry" $.entry "operation" .))) -}}
+{{- end -}}
 {{- end -}}
 ({{ include "infra-agentgateway.routeIdentityAuthorization" . }}) && ({{ join " || " $conditions }}) &&
 {{- if ne (.binding.kind | default "model") "mcp" }}

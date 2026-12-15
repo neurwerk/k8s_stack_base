@@ -12,6 +12,7 @@
 # (otlpEndpoint, sampling, fields) is never pushed to the proxy.
 # See: https://agentgateway.dev/docs/kubernetes/latest/setup/customize/customize
 # =============================================================================
+{{- $websocket := include "infra-agentgateway.websocketEnabled" (include "infra-agentgateway.aiBindings" . | fromJsonArray) }}
 apiVersion: gateway.networking.k8s.io/v1
 kind: Gateway
 metadata:
@@ -27,6 +28,18 @@ metadata:
     app.kubernetes.io/part-of: infra-agentgateway
 spec:
   gatewayClassName: agentgateway
+  {{- if $websocket }}
+  tls:
+    frontend:
+      default: {}
+      perPort:
+        - port: 8083
+          tls:
+            validation:
+              mode: AllowValidOnly
+              caCertificateRefs:
+                - {group: "", kind: ConfigMap, name: infra-openbao-ca-bundle}
+  {{- end }}
   infrastructure:
     parametersRef:
       name: infra-agentgateway-parameters
@@ -40,6 +53,18 @@ spec:
         namespaces: {from: Same}
         kinds:
           - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+    {{- if $websocket }}
+    - name: ws-upstream
+      port: 8083
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - {kind: Secret, name: infra-agentgateway-websocket-tls}
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds: [{group: gateway.networking.k8s.io, kind: HTTPRoute}]
+    {{- end }}
     {{- if and .Values.aiGateway.proxy.enabled (not .Values.aiGateway.copilotProxy.enabled) }}
     - name: forward-proxy
       port: {{ .Values.aiGateway.proxy.port }}

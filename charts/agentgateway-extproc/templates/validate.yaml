@@ -1,3 +1,10 @@
+{{- $ws := .Values.monitorAgentgatewayExtproc.websocket -}}
+{{- if gt (int $ws.maxConcurrentOperations) (int $ws.maxConnections) -}}
+  {{- fail "websocket.maxConcurrentOperations must not exceed maxConnections" -}}
+{{- end -}}
+{{- if gt (int $ws.idleSeconds) (int $ws.maxLifetimeSeconds) -}}
+  {{- fail "websocket.idleSeconds must not exceed maxLifetimeSeconds" -}}
+{{- end -}}
 {{- $controls := .Values.monitorAgentgatewayExtproc.compatibility.controls -}}
 {{- if not (kindIs "slice" $controls) -}}
   {{- fail "monitorAgentgatewayExtproc.compatibility.controls must be a list" -}}

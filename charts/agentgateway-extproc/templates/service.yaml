@@ -19,4 +19,11 @@ spec:
       port: {{ .Values.monitorAgentgatewayExtproc.ports.service.http }}
       targetPort: {{ .Values.monitorAgentgatewayExtproc.ports.container.http }}
       protocol: TCP
+    {{- if .Values.monitorAgentgatewayExtproc.websocket.enabled }}
+    - name: websocket
+      port: {{ .Values.monitorAgentgatewayExtproc.ports.container.websocket }}
+      targetPort: websocket
+      protocol: TCP
+      appProtocol: kubernetes.io/ws
+    {{- end }}
   type: ClusterIP

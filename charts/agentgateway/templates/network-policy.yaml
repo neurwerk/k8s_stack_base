@@ -16,6 +16,18 @@ spec:
   policyTypes:
     - Ingress
   ingress:
+    {{- if include "infra-agentgateway.websocketEnabled" (include "infra-agentgateway.aiBindings" . | fromJsonArray) }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monitor-agentgateway-extproc
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: monitor-agentgateway-extproc
+              app.kubernetes.io/instance: monitor-agentgateway-extproc
+      ports:
+        - {port: 8083, protocol: TCP}
+    {{- end }}
     - from:
         # Public HTTPS traffic is terminated by Traefik before it reaches the
         # private ClusterIP data-plane Service.

@@ -4,7 +4,11 @@
 {{- $listeners := list }}
 {{- $apiBindings := list }}
 {{- $apiEntries := list }}
+{{- $wsPaths := dict }}
 {{- range $binding := $bindings }}
+{{- range $entry := $binding.wsEntries }}
+{{- $_ := set $wsPaths $entry.listener (append (get $wsPaths $entry.listener | default list) $entry.path) }}
+{{- end }}
 {{- if $binding.api }}{{ $apiBindings = append $apiBindings $binding }}{{ end }}
 {{- range $binding.apiEntries }}{{ $apiEntries = append $apiEntries (merge (deepCopy .) (dict "credentialHeader" $binding.credentialHeader)) }}{{ end }}
 {{- if $binding.inspect }}
@@ -43,6 +47,12 @@
 {{- $identityHeader := include "infra-agentgateway.identityHeader" . }}
 {{- range $listener := $listeners }}
 {{- $proxy := eq $listener.mode "forward_proxy" }}
+{{- $paths := get $wsPaths ($listener.section | default $listener.name) }}
+{{- $upgrade := "" }}
+{{- if $paths }}
+{{- $upgrade = printf "(request.pathAndQuery in %s && %s)" ($paths | toJson) (include "infra-agentgateway.nativeWebSocketCondition" $) }}
+{{- if gt (add (len $upgrade) (len $approvedOidc)) 13000 }}{{ fail "websocket paths exceed listener authorization budget" }}{{ end }}
+{{- end }}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
@@ -87,6 +97,10 @@ spec:
               allowedRequestHeaders: [content-type]
               addRequestHeaders:
                 x-request-id: 'uuid()'
+                {{- if $upgrade }}
+                x-neurwerk-ws-check: >-
+                  {{- $upgrade | nindent 18 }} ? "1" : null
+                {{- end }}
                 {{- if $proxy }}
                 proxy-authorization: '"proxy-authorization" in source.connectHeaders && size(source.connectHeaders.raw()["proxy-authorization"]) == 1 ? source.connectHeaders["proxy-authorization"] : ""'
                 {{- else }}
@@ -94,6 +108,11 @@ spec:
                 {{- end }}
               responseMetadata:
                 request_id: 'response.headers["x-request-id"]'
+                {{- if $upgrade }}
+                key_proof: >-
+                  "x-neurwerk-ws-proof" in response.headers && size(response.headers.raw()["x-neurwerk-ws-proof"]) == 1
+                  ? response.headers["x-neurwerk-ws-proof"] : ""
+                {{- end }}
                 {{- range $field := list "contract_version" "principal_id" "permissions" "credential_id" "credential_kind" "account_email" }}
                 {{ $field }}: {{ printf `json(response.headers["x-agentgateway-auth-context"]).%s` $field | squote }}
                 {{- end }}
@@ -115,6 +134,7 @@ spec:
             extauthz.permissions.all(p, type(p) == string && size(p) > 0 && size(p) <= 256 && extauthz.permissions.filter(q, q == p).size() == 1) &&
              "llm:invoke" in extauthz.permissions)) &&
              (!("upgrade" in request.headers)
+             {{- if $upgrade }} || {{ $upgrade | nindent 13 }}{{ end }}
              {{- if and (not $proxy) $.Values.aiGateway.selfHosted.enabled (hasKey $.Values.aiGateway.selfHosted.runtimes "diarization-general") }}
              || (request.path == "/self-hosted/api/v1/audio/diarization/stream" &&
                  {{ include "infra-agentgateway.nativeWebSocketCondition" $ | trim | nindent 16 }} &&
@@ -164,11 +184,20 @@ spec:
               set:
                 - name: x-request-id
                   value: 'metadata.neurwerk_identity.request_id'
+                # The remove list is full. A null CEL header value removes all copies.
+                {{- range list "x-neurwerk-ws-context" "x-neurwerk-ws-proof" "x-neurwerk-route" "x-agentgateway-user" "x-agentgateway-principal-id" "x-forwarded-user" "x-forwarded-email" "x-auth-request-user" "x-auth-request-email" "x-remote-allowed" "x-route-class" "x-pii-entities" "x-pii-session-key" "x-presidio-code" }}
+                - {name: {{ . }}, value: 'null'}
+                {{- end }}
                 {{- if eq $variant "discovery" }}
                 - name: authorization
                   value: {{ printf `"Bearer " + request.headers[%q].substring(7)` $entry.identityHeader | squote }}
+                {{- else }}
+                - {name: x-neurwerk-ws-check, value: 'null'}
                 {{- end }}
               remove:
+                {{- if eq $variant "discovery" }}
+                - x-neurwerk-ws-check
+                {{- end }}
                 {{- range $header := list "authorization" "authorization-neurwerk" "x-neurwerk-authorization" "x-neurwerk-credential-mode" "proxy-authorization" "cookie" "x-api-key" "x-goog-api-key" "api-key" "x-user-id" "x-auth-user" "x-auth-app" "x-auth-permissions" "x-agentgateway-permissions" "x-agentgateway-auth-context" "x-contextforge-account-email" }}
                 {{- if and (ne $header $preserve) (not (and (eq $variant "discovery") (eq $header "authorization"))) }}
                 - {{ $header }}
@@ -185,7 +214,7 @@ spec:
               set:
                 - name: x-request-id
                   value: 'metadata.neurwerk_identity.request_id'
-              remove: [authorization, authorization-neurwerk, proxy-authorization, x-neurwerk-authorization, x-api-key, x-goog-api-key, api-key, set-cookie, x-agentgateway-auth-context, x-neurwerk-credential-mode]
+              remove: [authorization, authorization-neurwerk, proxy-authorization, x-neurwerk-authorization, x-api-key, x-goog-api-key, api-key, set-cookie, x-agentgateway-auth-context, x-neurwerk-credential-mode, x-neurwerk-ws-context, x-neurwerk-ws-check, x-neurwerk-ws-proof]
         {{- end }}
         {{- end }}
 ---

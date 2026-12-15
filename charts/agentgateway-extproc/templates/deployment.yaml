@@ -36,6 +36,11 @@
 {{- $externalDocling := and $docling.enabled (not $gatewayDocling) (eq $docling.mode "external") -}}
 {{- $imageInspection := .Values.monitorAgentgatewayExtproc.imageInspection -}}
 {{- $reloadConfigMaps := list -}}
+{{- $bindings := "monitor-agentgateway-extproc-websocket" -}}
+{{- $websocket := .Values.monitorAgentgatewayExtproc.websocket.enabled -}}
+{{- if $websocket -}}
+{{- $reloadConfigMaps = append $reloadConfigMaps $bindings -}}
+{{- end -}}
 {{- if and $imageInspection.enabled $imageInspection.caConfigMap -}}
 {{- $reloadConfigMaps = append $reloadConfigMaps $imageInspection.caConfigMap -}}
 {{- end -}}
@@ -102,10 +107,33 @@ spec:
             - containerPort: {{ .Values.monitorAgentgatewayExtproc.ports.container.extproc }}
               name: extproc
               protocol: TCP
+            {{- if $websocket }}
+            - containerPort: {{ .Values.monitorAgentgatewayExtproc.ports.container.websocket }}
+              name: websocket
+              protocol: TCP
+            {{- end }}
             - containerPort: {{ .Values.monitorAgentgatewayExtproc.ports.container.http }}
               name: http
               protocol: TCP
           env:
+            - name: EXTPROC_WEBSOCKET__ENABLED
+              value: {{ $websocket | quote }}
+            {{- if $websocket }}
+            - name: EXTPROC_WEBSOCKET__PORT
+              value: {{ .Values.monitorAgentgatewayExtproc.ports.container.websocket | quote }}
+            - name: EXTPROC_WEBSOCKET__BINDINGS_FILE
+              value: /etc/neurwerk/websocket/bindings.json
+            - name: EXTPROC_WEBSOCKET__GATEWAY_URL
+              value: wss://infra-agentgateway-gateway.infra-agentgateway.svc.cluster.local:8083
+            - name: EXTPROC_WEBSOCKET__MAX_CONNECTIONS
+              value: {{ .Values.monitorAgentgatewayExtproc.websocket.maxConnections | quote }}
+            - name: EXTPROC_WEBSOCKET__MAX_CONCURRENT_OPERATIONS
+              value: {{ .Values.monitorAgentgatewayExtproc.websocket.maxConcurrentOperations | quote }}
+            - name: EXTPROC_WEBSOCKET__IDLE_SECONDS
+              value: {{ .Values.monitorAgentgatewayExtproc.websocket.idleSeconds | quote }}
+            - name: EXTPROC_WEBSOCKET__MAX_LIFETIME_SECONDS
+              value: {{ .Values.monitorAgentgatewayExtproc.websocket.maxLifetimeSeconds | quote }}
+            {{- end }}
             {{- if .Values.ingressDebug.requestCapture.enabled }}
             - name: EXTPROC_REQUEST_CAPTURE_EXPIRES
               value: {{ mustToDate "2006-01-02T15:04:05Z07:00" .Values.ingressDebug.requestCapture.expiresAt | unixEpoch | quote }}
@@ -241,6 +269,11 @@ spec:
             {{- end }}
             {{- end }}
           volumeMounts:
+            {{- if $websocket }}
+            - name: websocket-bindings
+              mountPath: /etc/neurwerk/websocket
+              readOnly: true
+            {{- end }}
             {{- if .Values.ingressDebug.requestCapture.enabled }}
             - name: request-capture-tls
               mountPath: /var/run/request-capture/tls
@@ -283,6 +316,13 @@ spec:
           resources:
             {{- toYaml $resources | nindent 12 }}
       volumes:
+        {{- if $websocket }}
+        - name: websocket-bindings
+          configMap:
+            name: {{ $bindings }}
+            items:
+              - {key: bindings.json, path: bindings.json}
+        {{- end }}
         {{- if .Values.ingressDebug.requestCapture.enabled }}
         - name: request-capture-tls
           secret:

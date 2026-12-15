@@ -1,4 +1,5 @@
 {{- $stagedDocling := and .Values.docling.enabled .Values.docling.gateway.registrationEnabled -}}
+{{- $websocket := .Values.monitorAgentgatewayExtproc.websocket.enabled -}}
 # =============================================================================
 # agentgateway-extproc Network Policy
 #
@@ -6,7 +7,7 @@
 # All ingress/egress is denied by default (Calico global policy).
 #
 # Ingress limited to specific pods (namespace + pod-label selectors):
-#   - infra-agentgateway-gateway pods            → port 9000 (extproc gRPC)
+#   - gateway peers                             → 9000 (gRPC), 9001 (WebSocket when enabled)
 #   - monitor-kube-prometheus-stack pods          → port 8000 (metrics)
 #     (NetworkPolicy matches container port after kube-proxy DNAT)
 #
@@ -50,6 +51,10 @@ spec:
       ports:
         - port: {{ .Values.monitorAgentgatewayExtproc.ports.container.extproc }}
           protocol: TCP
+        {{- if $websocket }}
+        - port: {{ .Values.monitorAgentgatewayExtproc.ports.container.websocket }}
+          protocol: TCP
+        {{- end }}
     - from:
         - namespaceSelector:
             matchLabels:
@@ -58,6 +63,16 @@ spec:
         - port: {{ .Values.monitorAgentgatewayExtproc.ports.container.http }}
           protocol: TCP
   egress:
+    {{- if $websocket }}
+    - to:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: infra-agentgateway}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: infra-agentgateway-gateway
+              gateway.networking.k8s.io/gateway-name: infra-agentgateway-gateway
+      ports: [{port: 8083, protocol: TCP}]
+    {{- end }}
     {{- if .Values.monitorAgentgatewayExtproc.noticePreferences.enabled }}
     - to:
         - namespaceSelector:

@@ -92,7 +92,7 @@ spec:
         database:
           {{- include "infra-agentgateway.databaseLogging" 2 | nindent 10 }}
       enableIpv6: false
-      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-neurwerk-credential-mode, x-api-key, x-goog-api-key, api-key, cookie, set-cookie]
+      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-neurwerk-credential-mode, x-api-key, x-goog-api-key, api-key, cookie, set-cookie, x-neurwerk-ws-context, x-neurwerk-ws-proof, x-neurwerk-ws-check]
     # Tunnel mode handles CONNECT before the HTTP/network policy pipeline.
     # Gate the TCP peer first. The only reachable backend is our loopback socket.
     frontendPolicies:

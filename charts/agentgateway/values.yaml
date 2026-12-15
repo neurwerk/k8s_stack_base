@@ -214,6 +214,8 @@ mcp-servers:
 # A provider owns both entry routes, its models and all credential modes.
 # routes.api: {enabled: true, path: /provider/api}; path excludes /v1 and
 # defaults to /bindings/<id>. routes.inspected: {enabled: false}.
+# Set websocket: true only for bindings with native Responses WebSocket support.
+# This reserves private port 8083 and one additional internal Gateway listener.
 # Classification never chooses backend authentication: credentialSources does.
 # credentialSources: global (shared credential), override (caller credential), or none.
 # These names are also used in admission metadata and the public catalog.

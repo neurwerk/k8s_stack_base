@@ -40,6 +40,7 @@ rules:
       - cert-manager-internal-opensearch-transport
       - cert-manager-internal-opensearch-admin
       - cert-manager-internal-pii-engine-server
+      - cert-manager-internal-agentgateway-websocket-server
       - cert-manager-internal-agentgateway-extproc-client
       - cert-manager-internal-studio-pii-engine-client
       - cert-manager-internal-studio-notice-preferences-server
