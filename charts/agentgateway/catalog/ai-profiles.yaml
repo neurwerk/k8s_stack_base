@@ -8,12 +8,13 @@ github-copilot-chat-v1:
   operations: [{id: create, support: unknown, restoration_scope: request, limitations: ["Native inspected Chat only."]}]
   limitations: ["Requires caller provider credentials and current-request PII inspection."]
 github-copilot-responses-v1:
+  websocket: true
   providers: [Copilot]
   credentialHeader: authorization
   revision: "1"
   path: /v1/responses
   proxyPath: /responses
-  operations: [{id: create, support: unknown, restoration_scope: request, limitations: ["Inspected HTTP Responses only."]}]
+  operations: [{id: create, support: unknown, restoration_scope: request, limitations: ["Inspected Responses only. WebSocket admission requires proxy key revalidation."]}]
   limitations: ["Requires caller provider credentials and current-request PII inspection."]
 openai-chat-completions-v1:
   providers: [OpenAI, Openrouter, Deepseek, Custom]
@@ -27,6 +28,7 @@ openai-chat-completions-v1:
       limitations: ["JSON and SSE only; WebSocket upgrades are rejected."]
   limitations: ["Browser proxy challenges are unsupported.", "Provider credentials do not establish ownership or subscription status."]
 openai-responses-v1:
+  websocket: true
   providers: [OpenAI, Openrouter]
   credentialHeader: authorization
   revision: "1"
@@ -35,8 +37,8 @@ openai-responses-v1:
     - id: create
       support: unknown
       restoration_scope: request
-      limitations: ["JSON and SSE only; persistent history and WebSocket operations are unqualified."]
-  limitations: ["Browser proxy challenges are unsupported.", "Restoration mappings are request-local; opaque continuation is unsupported."]
+      limitations: ["HTTP supports JSON and SSE without persistent history."]
+  limitations: ["Browser proxy challenges are unsupported.", "HTTP restoration is request-local. Opt-in WebSockets support verified continuations on the same connection only."]
 openai-audio-transcriptions-v1:
   revision: "1"
   operations:
@@ -83,6 +85,7 @@ docling-serve-v1:
     - {id: document-result, support: unknown, restoration_scope: none, limitations: ["GET /document/result/{task_id}."]}
   limitations: ["Native document conversion; no PII processing."]
 openai-codex-responses-v1:
+  websocket: true
   providers: [OpenAI]
   credentialHeader: authorization
   revision: "1"
@@ -92,8 +95,8 @@ openai-codex-responses-v1:
     - id: create
       support: unknown
       restoration_scope: request
-      limitations: ["HTTP JSON and SSE with encrypted reasoning replay; WebSocket upgrades and previous_response_id server-side continuation are unsupported."]
-  limitations: ["Override provider credentials only.", "Restoration mappings are request-local; no website route or uninspected fallback."]
+      limitations: ["HTTP JSON and SSE with encrypted reasoning replay; HTTP previous_response_id is unsupported."]
+  limitations: ["Override provider credentials only; no website route or uninspected fallback.", "HTTP restoration is request-local. Opt-in WebSockets support verified continuations on the same connection only."]
 anthropic-messages-v1:
   providers: [Anthropic]
   credentialHeader: x-api-key

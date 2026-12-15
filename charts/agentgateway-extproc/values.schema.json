@@ -2,6 +2,17 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "properties": {
+    "aiGateway": {
+      "type": "object",
+      "required": ["enabled"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "copilotProxy": {
+          "type": "object",
+          "properties": {"enabled": {"type": "boolean"}}
+        }
+      }
+    },
     "ingressDebug": {
       "type": "object",
       "properties": {
@@ -24,7 +35,30 @@
     },
     "monitorAgentgatewayExtproc": {
       "type": "object",
+      "required": ["ports", "websocket"],
       "properties": {
+        "ports": {
+          "type": "object",
+          "required": ["container"],
+          "properties": {
+            "container": {
+              "type": "object",
+              "required": ["websocket"],
+              "properties": {"websocket": {"const": 9001}}
+            }
+          }
+        },
+        "websocket": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["maxConnections", "maxConcurrentOperations", "idleSeconds", "maxLifetimeSeconds"],
+          "properties": {
+            "maxConnections": {"type": "integer", "minimum": 1, "maximum": 32},
+            "maxConcurrentOperations": {"type": "integer", "minimum": 1, "maximum": 4},
+            "idleSeconds": {"type": "integer", "minimum": 1, "maximum": 300},
+            "maxLifetimeSeconds": {"type": "integer", "minimum": 1, "maximum": 3600}
+          }
+        },
         "maxToolCallsPerResponse": {"type": "integer", "minimum": 1, "maximum": 128},
         "logging": {
           "type": "object",

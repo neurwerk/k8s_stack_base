@@ -49,7 +49,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if not (kindIs "map" $entry) }}{{ fail "provider entries must be maps" }}{{ end -}}
 {{- range $entry.models }}{{ $_ := include "infra-agentgateway.piiMode" . }}{{ end -}}
 {{- range $key, $_ := $entry -}}
-{{- if not (has $key (list "id" "enabled" "displayName" "providerId" "provider" "upstreamURL" "credentialSources" "authSecret" "routes" "billingMode" "profiles" "models" "catalogModels" "localReroute" "normalizeStreamCreated" "attachments")) }}{{ fail (printf "unsupported provider field %s" $key) }}{{ end -}}
+{{- if not (has $key (list "id" "enabled" "displayName" "providerId" "provider" "upstreamURL" "credentialSources" "authSecret" "routes" "billingMode" "profiles" "websocket" "models" "catalogModels" "localReroute" "normalizeStreamCreated" "attachments")) }}{{ fail (printf "unsupported provider field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- $copy := deepCopy $entry -}}
 {{- $_ := set $copy "group" $group -}}
@@ -90,9 +90,10 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- range $entry := $entries -}}
 {{- if not (kindIs "map" $entry) }}{{ fail "aiGateway bindings must be maps" }}{{ end -}}
 {{- range $key, $_ := $entry -}}
-{{- if not (has $key (list "id" "enabled" "displayName" "providerId" "provider" "upstreamURL" "credentialSources" "authSecret" "routes" "billingMode" "profiles" "models" "catalogModels" "localReroute" "normalizeStreamCreated" "attachments" "group")) }}{{ fail (printf "unsupported provider field %s" $key) }}{{ end -}}
+{{- if not (has $key (list "id" "enabled" "displayName" "providerId" "provider" "upstreamURL" "credentialSources" "authSecret" "routes" "billingMode" "profiles" "websocket" "models" "catalogModels" "localReroute" "normalizeStreamCreated" "attachments" "group")) }}{{ fail (printf "unsupported provider field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- if not (kindIs "bool" $entry.enabled) }}{{ fail "aiGateway bindings require explicit boolean enabled" }}{{ end -}}
+{{- if and (hasKey $entry "websocket") (not (kindIs "bool" $entry.websocket)) }}{{ fail "websocket must be boolean" }}{{ end -}}
 {{- $id := $entry.id | default "" -}}
 {{- if or (not (regexMatch `^[a-z0-9]([-a-z0-9]{0,30}[a-z0-9])?$` $id)) (hasKey $ids $id) }}{{ fail "aiGateway binding IDs must be unique DNS labels of at most 32 characters" }}{{ end -}}
 {{- $_ := set $ids $id true -}}
@@ -329,11 +330,21 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- end -}}
 {{- $_ := set $binding "apiEntries" $apiEntries -}}
+{{- if $binding.websocket -}}
+{{- $ws := include "infra-agentgateway.websocketEntries" (dict "root" $ "binding" $binding "profiles" $profiles) | fromJsonArray -}}
+{{- if $ws -}}
+{{- if or (has 8083 $ports) (eq (int $.Values.guardrails.llmPolicyEngine.extProcPort) 9001) }}{{ fail "websocket requires free gateway port 8083 and extProc port 9001" }}{{ end -}}
+{{- $_ := set $binding "wsEntries" $ws -}}
+{{- end -}}
+{{- end -}}
 {{- $effective = append $effective $binding -}}
 {{- end -}}
 {{- end -}}
 {{- if and $selfHosted.enabled (not $chatFound) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
 {{- if gt (len $hosts) 62 }}{{ fail "inspection supports at most 62 providers: Gateway API allows 64 listeners, including API and forward-proxy" }}{{ end -}}
+{{- if and (not $cfg.copilotProxy.enabled) (gt (len $hosts) 61) (include "infra-agentgateway.websocketEnabled" $effective) -}}
+{{- fail "websocket and inspection exceed the Gateway limit of 64 listeners" -}}
+{{- end -}}
 {{- if and $cfg.copilotProxy.enabled (gt (add 3 (len $cfg.copilotProxy.inferenceHosts) (len $hosts) (ternary 1 0 $cfg.publicPassthrough.enabled) (ternary 1 0 $cfg.proxy.enabled)) 64) }}{{ fail "shared proxy exceeds the Gateway limit of 64 listeners" }}{{ end -}}
 {{- if gt (len $destinations) 256 }}{{ fail "aggregate model destinations exceed 256" }}{{ end -}}
 {{- $localTargets := dict -}}

@@ -1,0 +1,220 @@
+{{- $bindings := include "infra-agentgateway.aiBindings" . | fromJsonArray }}
+{{- $revision := include "infra-agentgateway.aiRevision" . }}
+{{- $policies := dict }}
+{{- if include "infra-agentgateway.websocketEnabled" $bindings }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: ws-upstream-default-deny, namespace: infra-agentgateway}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: Gateway, name: infra-agentgateway-gateway, sectionName: ws-upstream}
+  traffic:
+    phase: PostRouting
+    authorization:
+      action: Allow
+      policy: {matchExpressions: ['false']}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: ws-key-refresh, namespace: infra-agentgateway}
+spec:
+  parentRefs: [{name: infra-agentgateway-gateway, sectionName: ws-upstream}]
+  rules:
+    - name: refresh
+      matches:
+        - method: POST
+          path: {type: Exact, value: /validate/websocket}
+      backendRefs:
+        - {group: agentgateway.dev, kind: AgentgatewayBackend, name: infra-agentgateway-extauth-apikey-bridge-backend}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: ws-key-refresh, namespace: infra-agentgateway}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: ws-key-refresh, sectionName: refresh}
+  traffic:
+    phase: PostRouting
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - >-
+            request.method == "POST" && request.pathAndQuery == "/validate/websocket" &&
+            (!has(source.connectHeaders) || size(source.connectHeaders.raw()) == 0) &&
+            request.headers["content-type"] == "application/json" &&
+            request.headers["content-length"].matches("^[1-9][0-9]{0,4}$") && int(request.headers["content-length"]) <= 65536 &&
+            request.headers.raw().all(h, h in ["host","content-type","content-length","accept","accept-encoding","user-agent"] &&
+            size(request.headers.raw()[h]) == 1)
+    retry: {attempts: 1, precondition: 'false', codes: []}
+    transformation:
+      response:
+        {{- include "infra-agentgateway.websocketResponse" $ | nindent 8 }}
+{{- end }}
+{{- range $binding := $bindings }}
+{{- if not $binding.wsEntries }}{{ continue }}{{ end }}
+{{- $paths := dict }}
+{{- $sources := dict }}
+{{- $credentials := dict }}
+{{- range $binding.models }}{{ $_ := set $credentials .name .credentialSources }}{{ end }}
+{{- $profile := (first $binding.wsEntries).operation.profile }}
+{{- $controls := list "openai-beta" }}
+{{- if eq $profile "openai-codex-responses-v1" }}
+{{- $controls = append $controls "chatgpt-account-id" }}
+{{- else if $binding.copilot }}
+{{- $controls = list "editor-version" "editor-plugin-version" "copilot-integration-id" "x-github-api-version" "openai-intent" "x-initiator" "openai-beta" }}
+{{- end }}
+{{- $handshake := concat $controls (list "host" "connection" "upgrade" "sec-websocket-version" "sec-websocket-key" "authorization") }}
+{{- $strip := list "x-request-id" "forwarded" "x-forwarded-host" "x-forwarded-for" "x-forwarded-port" "x-forwarded-proto" "x-forwarded-server" "x-real-ip" "accept" "accept-encoding" "user-agent" "origin" "sec-websocket-extensions" "content-length" }}
+{{- $discard := list "originator" "version" "session_id" "x-codex-turn-state" "x-codex-turn-metadata" }}
+{{- range $entry := $binding.wsEntries }}
+{{- $_ := set $paths (printf "%s:%s" $entry.mode $entry.source) $entry.path }}
+{{- $_ := set $sources $entry.source true }}
+{{- $proxy := eq $entry.mode "forward_proxy" }}
+{{- $name := printf "ws-in-%s-%s" $binding.id $entry.name }}
+{{- $context := dict "root" $ "binding" $binding "entry" $entry "operation" $entry.operation "websocket" true "allowed" (concat $handshake $strip $discard) }}
+{{- $auth := include "infra-agentgateway.websocketAuthorization" $context }}
+{{- if gt (len $auth) 16384 }}{{ fail "websocket route exceeds native authorization limit" }}{{ end }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  parentRefs:
+    - {name: {{ ternary (include "infra-agentgateway.inspectionGateway" $) "infra-agentgateway-gateway" $proxy }}, sectionName: {{ $entry.listener }}}
+  {{- if $proxy }}
+  hostnames: [{{ $binding.host | quote }}]
+  {{- end }}
+  rules:
+    - name: upgrade
+      matches:
+        - method: GET
+          path: {type: Exact, value: {{ $entry.path | quote }}}
+      backendRefs:
+        - {name: monitor-agentgateway-extproc-service, namespace: monitor-agentgateway-extproc, port: 9001}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ $name }}, sectionName: upgrade}
+  traffic:
+    phase: PostRouting
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - >-
+            {{- $auth | nindent 12 }}
+    retry: {attempts: 1, precondition: 'false', codes: []}
+    headerModifiers:
+      request:
+        remove: {{ $discard | toJson }}
+    transformation:
+      request:
+        remove: {{ $strip | toJson }}
+        set:
+          - name: x-neurwerk-ws-context
+            value: >-
+              toJson({"request_context": {{ include "infra-agentgateway.routeAdmissionContext" $context | nindent 16 }},
+              "app_id": metadata.neurwerk_identity.app_id,
+              "expires_at": has(jwt.sub) ? jwt.exp : null,
+              "key_proof": has(jwt.sub) ? null : extauthz.key_proof})
+      response:
+        {{- include "infra-agentgateway.websocketResponse" $ | nindent 8 }}
+{{- end }}
+{{- $policy := dict "provider_id" $binding.providerId "protocol_profile" $profile "paths" $paths
+    "destination_policy" (include "infra-agentgateway.destinationPolicy" $binding | fromJson)
+    "model_bindings" $binding.modelBindings "reroute_targets" $binding.rerouteTargets
+    "credential_sources" $credentials "subscription" (or ($binding.copilot | default false) (eq $binding.billingMode "included"))
+    "upstream_authority" (ternary $binding.host nil ($binding.copilot | default false)) }}
+{{- $_ := set $policies $binding.id $policy }}
+{{- $url := urlParse $binding.upstreamURL }}
+{{- $port := 443 }}
+{{- if contains ":" $url.host }}{{ $port = last (splitList ":" $url.host) | int }}{{ end }}
+{{- $path := printf "%s/responses" (trimSuffix "/" $url.path) }}
+{{- if gt (len $path) 1024 }}{{ fail "websocket upstream path exceeds HTTPRoute limit" }}{{ end }}
+{{- range $source := keys $sources | sortAlpha }}
+{{- $name := printf "ws-out-%s-%s" $binding.id $source }}
+{{- $private := printf "/ws/%s/%s/%s" $revision $binding.id $source }}
+{{/* A stale route must never resolve to the next revision's provider during reconciliation. */}}
+{{- $backend := printf "ws-out-%s" (sha256sum $private | trunc 56) }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  parentRefs: [{name: infra-agentgateway-gateway, sectionName: ws-upstream}]
+  rules:
+    - name: provider
+      matches:
+        - method: GET
+          path: {type: Exact, value: {{ $private | quote }}}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            hostname: {{ $binding.host | quote }}
+            path: {type: ReplaceFullPath, replaceFullPath: {{ $path | quote }}}
+      backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: {{ $backend }}}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ $name }}, sectionName: provider}
+  traffic:
+    phase: PostRouting
+    authorization:
+      action: Allow
+      policy:
+        matchExpressions:
+          - >-
+            request.pathAndQuery == {{ $private | toJson }} && (!has(source.connectHeaders) || size(source.connectHeaders.raw()) == 0) &&
+            {{ include "infra-agentgateway.nativeWebSocketCondition" $ | nindent 12 }} &&
+            {{- if eq $source "global" }}
+            !("authorization" in request.headers) &&
+            {{- else if $binding.copilot }}
+            {{ include "infra-agentgateway.copilotCredential" $binding.host }} &&
+            {{- else }}
+            {{ include "infra-agentgateway.validProvider" "authorization" }} &&
+            {{- end }}
+            request.headers.raw().all(h, h in {{ concat $handshake (list "accept" "accept-encoding" "user-agent") | toJson }} && size(request.headers.raw()[h]) == 1)
+    retry: {attempts: 1, precondition: 'false', codes: []}
+    transformation:
+      response:
+        {{- include "infra-agentgateway.websocketResponse" $ | nindent 8 }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: {{ $backend }}, namespace: infra-agentgateway}
+spec:
+  static: {host: {{ $binding.host | quote }}, port: {{ $port }}}
+  policies:
+    http: {version: HTTP1}
+    tls: {sni: {{ $binding.host | quote }}, verifySubjectAltNames: [{{ $binding.host | quote }}]}
+    {{- if ne $port 443 }}
+    transformation:
+      request:
+        set: [{name: host, value: {{ $url.host | toJson | squote }}}]
+    {{- end }}
+    {{- if eq $source "global" }}
+    auth: {secretRef: {name: {{ $binding.authSecret | quote }}}}
+    {{- else }}
+    auth: {passthrough: {}}
+    {{- end }}
+{{- end }}
+{{- end }}
+{{- $config := dict "policy_revision" $revision "bindings" $policies | mustToJson }}
+{{- if gt (len $config) 1048576 }}{{ fail "websocket binding configuration exceeds 1 MiB" }}{{ end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: monitor-agentgateway-extproc-websocket
+  namespace: monitor-agentgateway-extproc
+data:
+  bindings.json: |-
+    {{ $config }}

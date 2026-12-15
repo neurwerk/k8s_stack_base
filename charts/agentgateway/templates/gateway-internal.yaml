@@ -40,6 +40,14 @@ spec:
         namespaces: {from: Same}
         kinds:
           - {group: gateway.networking.k8s.io, kind: HTTPRoute}
+    {{- if include "infra-agentgateway.websocketEnabled" (include "infra-agentgateway.aiBindings" . | fromJsonArray) }}
+    - name: ws-upstream
+      port: 8083
+      protocol: HTTP
+      allowedRoutes:
+        namespaces: {from: Same}
+        kinds: [{group: gateway.networking.k8s.io, kind: HTTPRoute}]
+    {{- end }}
     {{- if and .Values.aiGateway.proxy.enabled (not .Values.aiGateway.copilotProxy.enabled) }}
     - name: forward-proxy
       port: {{ .Values.aiGateway.proxy.port }}

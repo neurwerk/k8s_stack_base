@@ -1,4 +1,18 @@
 {{- if .Values.guardrails.llmPolicyEngine.enabled }}
+{{- $websocket := include "infra-agentgateway.websocketEnabled" (include "infra-agentgateway.aiBindings" . | fromJsonArray) }}
+{{- if $websocket }}
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: infra-agentgateway-extproc-websocket
+  namespace: monitor-agentgateway-extproc
+spec:
+  targetRefs:
+    - {group: "", kind: Service, name: monitor-agentgateway-extproc-service, sectionName: "9001"}
+  backend:
+    http: {version: HTTP1}
+---
+{{- end }}
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
 metadata:
@@ -26,6 +40,11 @@ metadata:
   namespace: monitor-agentgateway-extproc
 spec:
   from:
+    {{- if $websocket }}
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      namespace: infra-agentgateway
+    {{- end }}
     - group: agentgateway.dev
       kind: AgentgatewayPolicy
       namespace: infra-agentgateway

@@ -46,6 +46,108 @@ def catalog(result):
 class GroupedGatewayTests(unittest.TestCase):
     evaluate = inspection.ApprovedOidcTests.evaluate
 
+    def test_websocket_refresh_is_private_and_accepts_only_bounded_json(self):
+        values = binding_values()
+        values["external-api-providers"][0]["websocket"] = True
+        rendered = render("agentgateway", values)
+        path = "/validate/websocket"
+        route, = [d["spec"] for d in documents(rendered) if d["kind"] == "HTTPRoute"
+                  and any(m.get("path", {}).get("value") == path for r in d["spec"]["rules"] for m in r.get("matches", []))]
+        self.assertEqual(route["parentRefs"], [{"name": "infra-agentgateway-gateway", "sectionName": "ws-upstream"}])
+        rule, = route["rules"]
+        self.assertEqual(rule["matches"], [{"method": "POST", "path": {"type": "Exact", "value": path}}])
+        self.assertEqual(rule["backendRefs"][0]["name"], "infra-agentgateway-extauth-apikey-bridge-backend")
+        traffic = resource(rendered, "AgentgatewayPolicy", "ws-key-refresh")["spec"]["traffic"]
+        expression, = traffic["authorization"]["policy"]["matchExpressions"]
+        headers = {"content-type": "application/json", "content-length": "65536", "host": "internal",
+                   "accept": "*/*", "user-agent": "synthetic", "accept-encoding": "gzip"}
+        request = {"method": "POST", "pathAndQuery": path, "headers": headers}
+        self.assertTrue(self.evaluate(expression, {"request": request, "source": {}}))
+        for extra in ({"authorization": "Bearer synthetic"}, {"cookie": "invalid"}, {"upgrade": "websocket"},
+                      {"proxy-authorization": "invalid"}, {"content-length": "65537"}, {"content-type": "text/plain"}):
+            self.assertFalse(self.evaluate(expression, {"request": dict(request, headers=headers | extra), "source": {}}))
+        for bad in ({"pathAndQuery": path + "?target=other"}, {"method": "CONNECT"}, {"method": "GET"}):
+            self.assertFalse(self.evaluate(expression, {"request": request | bad, "source": {}}))
+        self.assertFalse(self.evaluate(expression, {"request": request, "source": {"connectHeaders": {"host": "other"}}}))
+
+    def test_websocket_routes_use_only_effective_model_credentials(self):
+        values = binding_values()
+        binding = values["external-api-providers"][0]
+        binding.update(websocket=True, localReroute="local-chat")
+        binding["models"][0]["credentialSources"] = ["global"]
+        binding["models"].append({"name": "byok", "upstreamModel": "upstream-byok",
+                                  "credentialSources": ["override"], "piiMode": "observe"})
+        values["authKeycloak"]["agentgatewayClientRoles"].append("model:byok:invoke")
+        rendered = render("agentgateway", values)
+
+        def policy(result):
+            data = resource(result, "ConfigMap", "monitor-agentgateway-extproc-websocket")["data"]["bindings.json"]
+            self.assertNotIn("synthetic-credential", data)
+            self.assertNotIn("example-openai-key", data)
+            config = json.loads(data)
+            self.assertEqual(config["policy_revision"], catalog(result)["policy_revision"])
+            return config["bindings"]
+
+        row = policy(rendered)["openai"]
+        public = catalog(rendered)
+        self.assertFalse(any("websocket" in profile for profile in public["profiles"]))
+        revision = public["policy_revision"]
+        self.assertEqual(row["credential_sources"], {"example-chat": ["global"], "byok": ["override"]})
+        self.assertEqual(row["destination_policy"]["models"], {"example-chat": True, "byok": "observe"})
+        self.assertEqual(row["reroute_targets"]["local-chat"]["binding_id"], "local")
+        self.assertEqual(row["paths"], {"api:global": "/bindings/openai/v1/responses",
+                                        "api:override": "/override/bindings/openai/v1/responses",
+                                        "forward_proxy:override": "/v1/responses"})
+        for mode, auth in [("global", {"secretRef": {"name": "example-openai-key"}}),
+                           ("override", {"passthrough": {}})]:
+            name = f"ws-out-openai-{mode}"
+            route = resource(rendered, "HTTPRoute", name)["spec"]
+            self.assertEqual(route["parentRefs"], [{"name": "infra-agentgateway-gateway", "sectionName": "ws-upstream"}])
+            rule, = route["rules"]
+            path = f"/ws/{revision}/openai/{mode}"
+            self.assertEqual(rule["matches"], [{"method": "GET", "path": {"type": "Exact", "value": path}}])
+            rewrite = rule["filters"][0]["urlRewrite"]
+            self.assertEqual(rewrite["path"]["replaceFullPath"], "/v1/responses")
+            backend = resource(rendered, "AgentgatewayBackend", rule["backendRefs"][0]["name"])["spec"]
+            self.assertEqual(backend["static"]["host"], "provider.example.test")
+            self.assertEqual(backend["policies"]["tls"]["sni"], rewrite["hostname"])
+            self.assertEqual(backend["policies"]["auth"], auth)
+
+        moved = copy.deepcopy(values)
+        moved["external-api-providers"][0]["upstreamURL"] = "https://replacement.example.test/v1"
+        changed = render("agentgateway", moved)
+        new_path = f"/ws/{catalog(changed)['policy_revision']}/openai/override"
+        old_path = f"/ws/{revision}/openai/override"
+        self.assertNotEqual(old_path, new_path)
+        name = "ws-out-openai-override"
+        new_rule, = resource(changed, "HTTPRoute", name)["spec"]["rules"]
+        self.assertEqual(new_rule["matches"], [{"method": "GET", "path": {"type": "Exact", "value": new_path}}])
+        old_rule, = resource(rendered, "HTTPRoute", name)["spec"]["rules"]
+        self.assertNotEqual(old_rule["backendRefs"], new_rule["backendRefs"])
+        target = resource(changed, "AgentgatewayBackend", new_rule["backendRefs"][0]["name"])
+        self.assertEqual(target["spec"]["static"]["host"], "replacement.example.test")
+        for result, current, stale in [(rendered, old_path, new_path), (changed, new_path, old_path)]:
+            traffic = resource(result, "AgentgatewayPolicy", name)["spec"]["traffic"]
+            expression, = traffic["authorization"]["policy"]["matchExpressions"]
+            for path in (current, stale):
+                request = {"method": "GET", "path": path, "pathAndQuery": path, "headers": {
+                    "upgrade": "websocket", "connection": "Upgrade", "sec-websocket-version": "13",
+                    "sec-websocket-key": "a" * 22 + "==", "authorization": "Bearer synthetic"}}
+                self.assertEqual(self.evaluate(expression, {"request": request, "source": {}}), path == current)
+
+        values["infraAgentgatewayWrapperSecrets"]["providerCredentials"].pop("example-openai-key")
+        missing = render("agentgateway", values)
+        row = policy(missing)["openai"]
+        self.assertEqual(row["credential_sources"]["example-chat"], [])
+        self.assertNotIn("api:global", row["paths"])
+        self.assertNotIn("ws-out-openai-global", missing.stdout)
+        binding["websocket"] = False
+        disabled = render("agentgateway", values)
+        self.assertEqual(policy(disabled), {})
+        self.assertNotIn("ws-upstream", disabled.stdout)
+        binding.update(websocket=True, profiles=["openai-chat-completions-v1"])
+        self.assertIn("websocket requires", render("agentgateway", values, check=False).stderr)
+
     def test_profile_matches_on_enabled_entries_and_public_operation_fields(self):
         values = capacity_values(1)
         binding = values["external-api-providers"][0]
@@ -919,10 +1021,69 @@ class CredentialModeTests(unittest.TestCase):
                 for key, value in headers.items()
             }),
             "uuid": lambda: celtypes.StringType("synthetic-request"),
+            "toJson": lambda value: celtypes.StringType(json.dumps(value, cls=CELJSONEncoder)),
             "substring": lambda value, start: celtypes.StringType(value[int(start):]),
         })
         result = program.evaluate({key: json_to_cel(value) for key, value in context.items()})
         return json.loads(json.dumps(result, cls=CELJSONEncoder))
+
+    def test_websocket_proof_comes_only_from_bridge_on_api_and_inspected_upgrades(self):
+        values = binding_values()
+        values["external-api-providers"][0]["websocket"] = True
+        rendered = render("agentgateway", values)
+        proof = "2000000000." + "a" * 64
+        check, response, handoff = "x-neurwerk-ws-check", "x-neurwerk-ws-proof", "x-neurwerk-ws-context"
+        for listener, entry, path in [("api-bindings", "api-override", "/override/bindings/openai/v1/responses"),
+                                      ("inspect-openai", "proxy", "/v1/responses")]:
+            with self.subTest(listener=listener):
+                pre = resource(rendered, "AgentgatewayPolicy", f"ai-admission-{listener}")["spec"]["traffic"]
+                auth = pre["extAuth"]["conditional"][0]["policy"]["http"]
+                self.assertTrue({check, response, handoff}.isdisjoint(auth["allowedRequestHeaders"]))
+                headers = {"authorization": "Bearer provider", "upgrade": "websocket", "connection": "Upgrade",
+                           "sec-websocket-version": "13", "sec-websocket-key": "a" * 22 + "==",
+                           check: "forged", response: "forged", handoff: "forged"}
+                if entry != "proxy":
+                    headers["authorization-neurwerk"] = "Bearer platform"
+                request = {"method": "GET", "path": path, "pathAndQuery": path, "headers": headers}
+                context = {"jwt": {}, "request": request, "source": {"connectHeaders": {"proxy-authorization": "Basic synthetic"}},
+                           "extauthz": {"request_id": "test", "principal_id": "user", "credential_id": "key",
+                                       "credential_kind": "personal", "account_email": None, "permissions": ["llm:invoke"]}}
+                marker = auth["addRequestHeaders"][check]
+                self.assertEqual(self.value(marker, context), "1")
+                self.assertIsNone(self.value(marker, {"request": dict(request, method="POST")}))
+                expression = auth["responseMetadata"]["key_proof"]
+                for bad in ({}, {response: [proof, proof]}):
+                    self.assertEqual(self.value(expression, {"response": {"headers": bad}}), "")
+                context["extauthz"]["key_proof"] = self.value(expression, {"response": {"headers": {response: proof}}})
+                branch, = [item["policy"] for item in pre["transformation"]["conditional"]
+                           if self.value(item["condition"], context)]
+                transform = branch["request"]
+                identity = self.value(transform["metadata"]["neurwerk_identity"], context)
+                self.assertNotIn("key_proof", identity)
+                context["metadata"] = {"neurwerk_identity": identity}
+                for action in transform["set"]:
+                    if self.value(action["value"], context) is None:
+                        headers.pop(action["name"], None)
+                for header in transform["remove"]:
+                    headers.pop(header, None)
+                self.assertTrue({check, response, handoff}.isdisjoint(headers))
+                self.assertTrue({check, response, handoff}.issubset(branch["response"]["remove"]))
+                post = resource(rendered, "AgentgatewayPolicy", f"ws-in-openai-{entry}")["spec"]["traffic"]
+                self.assertTrue(self.value(post["authorization"]["policy"]["matchExpressions"][0], context))
+                action, = post["transformation"]["request"]["set"]
+                self.assertEqual(action["name"], handoff)
+                payload = json.loads(self.value(action["value"], context))
+                self.assertEqual(payload["key_proof"], proof)
+                self.assertIsNone(payload["app_id"])
+                self.assertIsNone(payload["expires_at"])
+                self.assertNotIn("key_proof", payload["request_context"])
+                if entry != "proxy":
+                    context["jwt"] = {"sub": "user", "azp": "agentgateway", "exp": 2000000000,
+                                      "resource_access": {"agentgateway": {"roles": ["llm:invoke"]}}}
+                    context["metadata"]["neurwerk_identity"] = self.value(transform["metadata"]["neurwerk_identity"], context)
+                    jwt_payload = json.loads(self.value(action["value"], context))
+                    self.assertIsNone(jwt_payload["key_proof"])
+                    self.assertEqual((jwt_payload["app_id"], jwt_payload["expires_at"]), ("agentgateway", 2000000000))
 
     def chain(self, lines, *, binding="openai", discovery=False, roles=None, rendered=None, dedicated=True,
               oidc=False, operation="chat/completions", source=None, codex=False, token_type="Bearer",

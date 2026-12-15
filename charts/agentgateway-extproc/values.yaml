@@ -24,6 +24,7 @@ ingressDebug:
     loginImage: quay.io/openbao/openbao:2.6.1
 
 aiGateway:
+  enabled: true                  # WebSockets also require an enabled external provider opting in.
   copilotProxy:
     enabled: false
   selfHosted:
@@ -56,10 +57,18 @@ monitorAgentgatewayExtproc:
   ports:
     container:
       extproc: 9000              # gRPC ext_proc
+      websocket: 9001            # Fixed HTTP/1.1 upgrade port on both Pod and Service
       http: 8000                 # HTTP /health + /metrics
     service:
       extproc: 9000              # port exposed by the K8s Service — must match container
       http: 80                   # standard HTTP port
+
+  # Per-replica WebSocket limits.
+  websocket:
+    maxConnections: 32
+    maxConcurrentOperations: 4
+    idleSeconds: 300
+    maxLifetimeSeconds: 3600
 
   engine:
     url: "https://monitor-pii-engine-service.monitor-pii-engine.svc.cluster.local:443"
