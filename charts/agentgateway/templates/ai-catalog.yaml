@@ -22,8 +22,8 @@ data:
 {{- $kind := ternary "mcp" "llm" (eq $category "mcp-servers") }}
 {{- range index $catalog $category }}
 {{- range .destinations }}
-{{- /* Native destinations receive only explicitly assigned grants. */}}
-{{- if and (eq $kind "llm") (hasKey $nativeDestinations .id) }}{{ continue }}{{ end }}
+{{- /* Native and open-ended subscription destinations require explicitly assigned grants. */}}
+{{- if and (eq $kind "llm") (or (hasKey $nativeDestinations .id) (eq .id (include "infra-agentgateway.copilotSubscription" $))) }}{{ continue }}{{ end }}
 {{- $_ := set $permissions $kind (concat (get $permissions $kind) .required_permissions) }}
 {{- range .credential_modes }}
 {{- $_ := set $permissions $kind (concat (get $permissions $kind) .required_permissions) }}

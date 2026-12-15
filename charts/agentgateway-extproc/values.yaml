@@ -20,7 +20,7 @@ ingressDebug:
   requestCapture:
     enabled: false
     expiresAt: ""
-    receiverImage: ghcr.io/neurwerk/k8s-stack-tooling:0.24.0@sha256:c3f8636942ddeec5e52363ba0f8049027fda0f7fde2e4d111e3216ca5d9a6d48
+    receiverImage: ghcr.io/neurwerk/k8s-stack-tooling:0.25.0@sha256:1ff955a5f5c8bc307d114d29b3c97de1517af84ca7fc4aa74051c1f3124834ae
     loginImage: quay.io/openbao/openbao:2.6.1
 
 aiGateway:
@@ -48,7 +48,7 @@ monitorAgentgatewayExtproc:
     # Covers dependency failures and response failures after headers were sent.
     enabled: true
 
-  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.30.0@sha256:3a645f70e5229999974aef30f727d7e3113e8f512fd66bf63122bfeae75fcce6
+  extprocImage: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.31.0@sha256:f18fbdc9e46f10e043ea7d4aa2c03841314d7ea06351bde3aff835948ee3c600
 
   # Docling requires exactly two fixed replicas (no HPA while enabled).
   replicas: 2

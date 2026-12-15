@@ -1,4 +1,11 @@
 # Adapter IDs are part of the extProc contract, not user-defined code or CEL.
+github-copilot-messages-v1:
+  providers: [Copilot]
+  credentialHeader: authorization
+  revision: "1"
+  path: /v1/messages
+  operations: [{id: create, support: unknown, restoration_scope: request, limitations: ["Inspected streaming Messages only."]}]
+  limitations: ["Requires the subscription destination and caller provider credentials."]
 github-copilot-chat-v1:
   providers: [Copilot]
   credentialHeader: authorization

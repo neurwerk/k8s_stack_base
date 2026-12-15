@@ -4,6 +4,8 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 
+{{- define "infra-agentgateway.copilotSubscription" -}}remote/github/copilot/subscription{{- end -}}
+
 {{- define "infra-agentgateway.validateBindingUpstream" -}}
 {{- $url := .url -}}
 {{- if or (not (kindIs "string" $url)) (not (regexMatch `^https?://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]{0,4})?(/[A-Za-z0-9._~/-]*)?$` $url)) -}}
@@ -30,6 +32,24 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $_ := set . "_gatewayBindings" (include "infra-agentgateway.buildAiBindings" .) -}}
 {{- end -}}
 {{- get . "_gatewayBindings" -}}
+{{- end -}}
+
+{{/* Expand only the routing view. Admission keeps the logical ID and the
+catalog publishes one set of destinations regardless of the matched origin. */}}
+{{- define "infra-agentgateway.routeBindings" -}}
+{{- $bindings := include "infra-agentgateway.aiBindings" . | fromJsonArray -}}
+{{- range $logical := $bindings -}}
+{{- range $origin := $logical.origins -}}
+{{- if eq $origin $logical.host }}{{ continue }}{{ end -}}
+{{- $binding := deepCopy $logical -}}
+{{- $_ := set $binding "host" $origin -}}
+{{- $_ := set $binding "upstreamURL" (printf "https://%s" $origin) -}}
+{{- $_ := set $binding "routeSuffix" (printf "-%s" (sha256sum $origin | trunc 6)) -}}
+{{- range $binding.wsEntries }}{{ $_ := set . "listener" (replace "." "-" $origin) }}{{ end -}}
+{{- $bindings = append $bindings $binding -}}
+{{- end -}}
+{{- end -}}
+{{- $bindings | mustToJson -}}
 {{- end -}}
 
 {{- define "infra-agentgateway.buildAiBindings" -}}
@@ -85,6 +105,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- $profiles := .Files.Get "catalog/ai-profiles.yaml" | fromYaml -}}
 {{- $upstreams := dict -}}
+{{- $copilotHosts := dict -}}
 {{- $catalog := dict -}}
 {{- range include "infra-agentgateway.effectiveModels" . | fromYamlArray }}{{ $_ := set $catalog .name . }}{{ end -}}
 {{- range $entry := $entries -}}
@@ -161,7 +182,7 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- if hasKey $hosts $host }}{{ fail "only one inspected binding may own each exact hostname" }}{{ end -}}
 {{- $_ := set $hosts $host true -}}
 {{- end -}}
-{{- if or (not (kindIs "slice" $binding.profiles)) (empty $binding.profiles) (gt (len $binding.profiles) 2) (ne (len $binding.profiles) (len (uniq $binding.profiles))) }}{{ fail "binding profiles must select one or two unique implemented profiles" }}{{ end -}}
+{{- if or (not (kindIs "slice" $binding.profiles)) (empty $binding.profiles) (gt (len $binding.profiles) (ternary 3 2 $copilot)) (ne (len $binding.profiles) (len (uniq $binding.profiles))) }}{{ fail "binding profiles must select unique implemented profiles" }}{{ end -}}
 {{- range $profile := $binding.profiles -}}
 {{- if or (not (hasKey $profiles $profile)) (not (has $binding.provider ((get $profiles $profile).providers | default list))) }}{{ fail "binding profile/provider combination has no admitted native path mapping" }}{{ end -}}
 {{- $header := (get $profiles $profile).credentialHeader -}}
@@ -192,13 +213,21 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- end -}}
 {{- if or (not (kindIs "slice" $selectedModels)) (empty $selectedModels) (gt (len $selectedModels) 100) }}{{ fail "binding models must select 1-100 canonical models" }}{{ end -}}
 {{- $models := list -}}{{- $aliases := dict -}}{{- $modelBindings := dict -}}
+{{- $subscription := include "infra-agentgateway.copilotSubscription" $ -}}
 {{- range $model := $selectedModels -}}
 {{- range $key, $_ := $model -}}
 {{- $fields := list "name" "upstreamModel" "displayName" "piiMode" "contentTracingEnabled" "attachments" "supportsImages" "credentialSources" -}}
+{{- if $copilot }}{{ $fields = append $fields "profiles" }}{{ end -}}
 {{- if $aggregateChat }}{{ $fields = concat $fields (list "upstreamURL" "runtimeSecretRef" "normalizeStreamCreated") }}{{ end -}}
 {{- if not (has $key $fields) }}{{ fail (printf "unsupported binding model field %s" $key) }}{{ end -}}
 {{- end -}}
 {{- $name := $model.name | default "" -}}{{- $upstream := $model.upstreamModel | default "" -}}
+{{- $dynamic := eq $name $subscription -}}
+{{- if $dynamic -}}
+{{- if or (not $copilot) (hasKey $model "upstreamModel") (hasKey $model "profiles") $model.contentTracingEnabled (ne (include "infra-agentgateway.piiMode" $model) "enforce") }}{{ fail "Copilot subscription requires enforced PII, no tracing and no fixed upstreamModel or profile overrides" }}{{ end -}}
+{{- $upstream = $name -}}
+{{- $_ := set $binding "subscription" $name -}}
+{{- end -}}
 {{- if not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$` $name) }}{{ fail "binding model name must be a canonical permission-safe ID" }}{{ end -}}
 {{- if not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$` $upstream) }}{{ fail "binding upstreamModel must be an exact provider model ID" }}{{ end -}}
 {{- if hasKey $modelBindings $name }}{{ fail "duplicate canonical model in binding" }}{{ end -}}
@@ -210,7 +239,17 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $_ := set $destinations $name true -}}
 {{- $normalized := mergeOverwrite (dict "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
 {{- $_ := set $normalized "piiMode" (include "infra-agentgateway.piiMode" $model) -}}
-{{- if and $copilot (or (eq $normalized.piiMode "disabled") (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream))) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}
+{{- if and $copilot (not $dynamic) -}}
+{{- if or (eq $normalized.piiMode "disabled") (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream)) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}
+{{- $supported := without $binding.profiles "github-copilot-messages-v1" -}}
+{{- if hasKey $model "profiles" -}}
+{{- if or (not (kindIs "slice" $model.profiles)) (empty $model.profiles) (not (deepEqual $model.profiles (uniq $model.profiles))) }}{{ fail "Copilot model profiles must be a nonempty unique list" }}{{ end -}}
+{{- range $model.profiles }}{{ if not (has . $supported) }}{{ fail "unsupported fixed Copilot model profile" }}{{ end }}{{ end -}}
+{{- else -}}
+{{- if not $supported }}{{ fail "fixed Copilot models need a Chat or Responses profile" }}{{ end -}}
+{{- $_ := set $normalized "profiles" $supported -}}
+{{- end -}}
+{{- end -}}
 {{- if and $copilot $normalized.contentTracingEnabled (not (deepEqual $binding.profiles (list "github-copilot-chat-v1"))) }}{{ fail "Copilot content tracing requires a Chat-only binding" }}{{ end -}}
 {{- $streamFix := $binding.normalizeStreamCreated -}}
 {{- if hasKey $model "normalizeStreamCreated" -}}
@@ -240,6 +279,22 @@ app.kubernetes.io/part-of: infra-agentgateway
 {{- $_ := set $normalized "model" $upstream -}}{{- $_ := set $normalized "local" $binding.local -}}
 {{- $models = append $models $normalized -}}
 {{- $_ := set $modelBindings $name (dict "upstream_model" $upstream "required_permissions" $permissions "content_tracing_enabled" $normalized.contentTracingEnabled "normalize_stream_created" $streamFix) -}}
+{{- if and $copilot (hasKey $model "profiles") -}}
+{{- $_ := set (get $modelBindings $name) "allowed_profiles" $model.profiles -}}
+{{- end -}}
+{{- end -}}
+{{- if $copilot -}}
+{{- $origins := list $host -}}
+{{- if $binding.subscription -}}
+{{- $approved := list "api.githubcopilot.com" "api.business.githubcopilot.com" -}}
+{{- if not (has $host $approved) }}{{ fail "unsupported Copilot subscription origin" }}{{ end -}}
+{{- range $cfg.copilotProxy.inferenceHosts }}{{ if has . $approved }}{{ $origins = append $origins . }}{{ end }}{{ end -}}
+{{- else if has "github-copilot-messages-v1" $binding.profiles }}{{ fail "Copilot Messages requires the subscription destination" }}{{ end -}}
+{{- $_ := set $binding "origins" (uniq $origins) -}}
+{{- range $binding.origins -}}
+{{- if hasKey $copilotHosts . }}{{ fail "one Copilot binding must own all models on each origin" }}{{ end -}}
+{{- $_ := set $copilotHosts . true -}}
+{{- end -}}
 {{- end -}}
 {{- $context := deepCopy $ -}}
 {{- $_ := set $context.Values.openrouterCatalog "enabled" false -}}

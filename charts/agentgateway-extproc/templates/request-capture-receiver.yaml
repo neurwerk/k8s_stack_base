@@ -37,9 +37,17 @@ spec:
           command: [/bin/sh, -ec]
           args:
             - |
-              test "$(date +%s)" -lt "$EXPIRES"
               umask 077
-              bao write -field=token auth/kubernetes/login role=request-capture-writer jwt=@/identity/jwt > /login/token
+              for delay in 1 2 4 8 0; do
+                test "$(date +%s)" -lt "$EXPIRES"
+                if bao write -field=token auth/kubernetes/login role=request-capture-writer jwt=@/identity/jwt > /login/token && test -s /login/token; then
+                  test "$(date +%s)" -lt "$EXPIRES"
+                  exit 0
+                fi
+                test "$delay" -gt 0 && test "$(($(date +%s) + delay))" -lt "$EXPIRES" || exit 1
+                sleep "$delay"
+              done
+              exit 1
           env:
             - {name: EXPIRES, value: {{ $epoch | quote }}}
             - {name: BAO_ADDR, value: "https://infra-openbao.infra-openbao.svc.cluster.local:8200"}

@@ -18,18 +18,22 @@ Missing global credentials must not create even a private upstream route. */}}
 {{- if or $binding.local (not $operation) (ne $binding.credentialHeader "authorization") -}}
 {{- fail "websocket requires a native external Responses profile" -}}
 {{- end -}}
-{{- $host := $binding.host -}}
 {{- $cfg := .root.Values.aiGateway -}}
-{{- if or (has $host (list .root.Values.infraAgentgatewayWrapper.hostname $cfg.proxy.hostname $cfg.copilotProxy.hostname "infra-agentgateway-gateway" "monitor-agentgateway-extproc-service")) (hasSuffix ".svc" $host) (contains ".svc." $host) -}}
+{{- range $host := $binding.origins | default (list $binding.host) -}}
+{{- if or (has $host (list $.root.Values.infraAgentgatewayWrapper.hostname $cfg.proxy.hostname $cfg.copilotProxy.hostname "infra-agentgateway-gateway" "monitor-agentgateway-extproc-service")) (hasSuffix ".svc" $host) (contains ".svc." $host) -}}
 {{- fail "websocket upstream cannot be a gateway or internal service" -}}
+{{- end -}}
 {{- end -}}
 {{- $entries := $binding.apiEntries -}}
 {{- if or $binding.inspect $binding.copilot -}}
-{{- $listener := ternary (replace "." "-" $host) (printf "inspect-%s" $binding.id) ($binding.copilot | default false) -}}
+{{- $listener := ternary (replace "." "-" $binding.host) (printf "inspect-%s" $binding.id) ($binding.copilot | default false) -}}
 {{- $entries = append $entries (dict "name" "proxy" "mode" "forward_proxy" "listener" $listener "source" "override") -}}
 {{- end -}}
 {{- $sources := list -}}
-{{- range $binding.models }}{{ $sources = concat $sources .credentialSources }}{{ end -}}
+{{- range $binding.models -}}
+{{- if and .profiles (not (has $operation.profile .profiles)) }}{{ continue }}{{ end -}}
+{{- $sources = concat $sources .credentialSources -}}
+{{- end -}}
 {{- $routes := list -}}
 {{- range $entry := $entries -}}
 {{- if not (has $entry.source $sources) }}{{ continue }}{{ end -}}
