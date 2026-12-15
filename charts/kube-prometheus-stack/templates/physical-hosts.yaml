@@ -1,0 +1,73 @@
+{{- $targets := dict }}
+{{- range $id, $host := .Values.monitorKubePrometheusStack.physicalHosts }}
+{{- $name := printf "studio-monitoring-%s" $id }}
+{{- $target := printf "%s:%d" $host.address (int (default 9100 $host.port)) }}
+{{- if hasKey $targets $target }}
+{{- fail "Duplicate physical monitoring target" }}
+{{- end }}
+{{- $_ := set $targets $target true }}
+---
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: SecretStore
+    name: monitor-kube-prometheus-stack-openbao-secret-store
+  target:
+    name: {{ $name }}
+    creationPolicy: Owner
+    deletionPolicy: Retain
+  data:
+    {{- range $key, $field := dict "username" "username" "password" "password" "server.crt" "serverCertificate" }}
+    - secretKey: {{ $key }}
+      remoteRef:
+        key: monitor-kube-prometheus-stack/physical-hosts/{{ $id }}
+        property: {{ $field }}
+    {{- end }}
+{{- if $host.scrape }}
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    release: {{ $.Release.Name }}
+spec:
+  jobName: studio-physical-hosts
+  scrapeInterval: 30s
+  scrapeTimeout: 10s
+  scheme: HTTPS
+  metricsPath: /metrics
+  honorLabels: false
+  honorTimestamps: false
+  basicAuth:
+    username: {name: {{ $name }}, key: username}
+    password: {name: {{ $name }}, key: password}
+  tlsConfig:
+    ca:
+      secret: {name: {{ $name }}, key: server.crt}
+    minVersion: TLS12
+    insecureSkipVerify: false
+  staticConfigs:
+    - targets: [{{ $target | quote }}]
+      labels:
+        studio_server: {{ $id | quote }}
+        studio_server_type: physical
+  {{- with $host.chassisTextfileAverageSeconds }}
+  metricRelabelings:
+    - sourceLabels: [__name__]
+      regex: studio_host_power_watts
+      targetLabel: studio_power_source
+      replacement: chassis_textfile
+    - sourceLabels: [__name__]
+      regex: studio_host_power_watts
+      targetLabel: studio_power_average_seconds
+      replacement: {{ . | quote }}
+  {{- end }}
+{{- end }}
+{{- end }}
