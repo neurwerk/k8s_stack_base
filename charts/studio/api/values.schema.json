@@ -74,9 +74,14 @@
         "name": {"type": "string", "minLength": 1, "maxLength": 80},
         "host": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,62}$"},
         "node": {"type": "boolean"},
+        "proxmox": {"type": "boolean"},
         "gpu": {"type": "boolean"},
         "power": {"type": "boolean"}
       },
+      "allOf": [{
+        "if": {"required": ["proxmox"], "properties": {"proxmox": {"const": true}}},
+        "then": {"required": ["host", "node"], "properties": {"node": {"const": true}}}
+      }],
       "if": {"properties": {"kind": {"const": "physical"}}},
       "then": {"not": {"required": ["host"]}},
       "else": {"properties": {"power": {"const": false}}}

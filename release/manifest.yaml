@@ -601,15 +601,15 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.8.1
-      appVersion: 0.35.0
+      version: 2.9.0
+      appVersion: 0.36.0
     - path: charts/studio/shared
       name: studio-shared
       version: 1.0.0
     - path: charts/studio/web
       name: studio
-      version: 1.5.0
-      appVersion: 0.35.0
+      version: 1.6.0
+      appVersion: 0.36.0
     - path: charts/tailscale/access
       name: tailscale-access
       version: 0.1.1
@@ -985,17 +985,17 @@ spec:
       origins:
       - charts/pii-engine-model-sync/values.yaml
       - charts/pii-engine/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.35.0@sha256:8522b2a341e5e153a3c8ffe160a9b60b6003f6edb77b9adc818f19c4923d970d
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.36.0@sha256:9d0ab64cf90fb539332c191774ed8884f0596ced79643e66c17e49d87a044fac
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.35.0@sha256:1748682c30216523f99ef90c2795a708279d0e799aa3ad21078e0dbbb93e34b7
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.36.0@sha256:899b83a6683d553e73d8769b79ef825010bc04852fb5bf8ecf594095047e273f
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.35.0@sha256:1f060ed26e6a2b5d61480793b621d146a9eb0b4bd6bc58429fc4ff331e85ccde
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.36.0@sha256:806771b1905121c4993c5948ca279475ee01ba911e5bcf3bde5a4e5db8cec79b
       pinned: true
       eligibility: included
       origins:
