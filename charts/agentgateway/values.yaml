@@ -113,7 +113,9 @@ aiGateway:
     nodeName: ""
     hostIP: ""
     allowedSourceCIDRs: []
-    # Select exact native model-service hosts; the GitHub token service is fixed.
+    # Tunnel ordinary api.github.com sign-in via publicPassthrough instead of token-only routes.
+    githubApiPassthrough: false
+    # Only these exact native model-service hosts receive inference listeners.
     inferenceHosts: []
   selfHosted:
     # Opt in after compatible catalog readers and native credential delivery are ready.

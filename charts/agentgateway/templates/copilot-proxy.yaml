@@ -193,7 +193,7 @@ spec:
       protocol: HTTP
       port: 3129
       allowedRoutes: {namespaces: {from: Same}}
-    {{- range prepend $cfg.inferenceHosts "api.github.com" }}
+    {{- range (include "infra-agentgateway.copilotProfile" . | fromJson).inspectionHosts }}
     - name: {{ replace "." "-" . }}
       port: 443
       protocol: HTTPS

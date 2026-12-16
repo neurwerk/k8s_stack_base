@@ -54,6 +54,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 
 {{- define "infra-agentgateway.buildAiBindings" -}}
 {{- $cfg := .Values.aiGateway -}}
+{{- $copilotProvider := include "infra-agentgateway.copilotProfile" . | fromJson -}}
 {{- $effective := list -}}
 {{- if ne $cfg.enabled true }}{{ fail "aiGateway.enabled must be true; the unbound gateway has been removed" }}{{ end -}}
 {{- if $cfg.enabled -}}
@@ -176,7 +177,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- $_ := set $upstreams $upstreamIdentity true -}}
 {{- if $binding.inspect -}}
 {{- if and $cfg.publicPassthrough.enabled (has $host $cfg.publicPassthrough.blockedHosts) }}{{ fail "blockedHosts conflicts with an inspected provider" }}{{ end -}}
-{{- if and $cfg.copilotProxy.enabled (has $host (prepend $cfg.copilotProxy.inferenceHosts "api.github.com")) }}{{ fail "two inspection listeners cannot own the same host" }}{{ end -}}
+{{- if and $cfg.copilotProxy.enabled (or (has $host $copilotProvider.inspectionHosts) (eq $host $copilotProvider.signInHost)) }}{{ fail "two inspection listeners cannot own the same host" }}{{ end -}}
 {{- if not $cfg.proxy.enabled }}{{ fail "inspection bindings require aiGateway.proxy.enabled" }}{{ end -}}
 {{- if or (ne $parsed.scheme "https") (not (has $parsed.host (list $host (printf "%s:443" $host)))) }}{{ fail "inspection requires an exact HTTPS upstream on port 443" }}{{ end -}}
 {{- if hasKey $hosts $host }}{{ fail "only one inspected binding may own each exact hostname" }}{{ end -}}
@@ -286,7 +287,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if $copilot -}}
 {{- $origins := list $host -}}
 {{- if $binding.subscription -}}
-{{- $approved := list "api.githubcopilot.com" "api.business.githubcopilot.com" -}}
+{{- $approved := $copilotProvider.subscriptionHosts -}}
 {{- if not (has $host $approved) }}{{ fail "unsupported Copilot subscription origin" }}{{ end -}}
 {{- range $cfg.copilotProxy.inferenceHosts }}{{ if has . $approved }}{{ $origins = append $origins . }}{{ end }}{{ end -}}
 {{- else if has "github-copilot-messages-v1" $binding.profiles }}{{ fail "Copilot Messages requires the subscription destination" }}{{ end -}}
@@ -400,7 +401,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if and (not $cfg.copilotProxy.enabled) (gt (len $hosts) 61) (include "infra-agentgateway.websocketEnabled" $effective) -}}
 {{- fail "websocket and inspection exceed the Gateway limit of 64 listeners" -}}
 {{- end -}}
-{{- if and $cfg.copilotProxy.enabled (gt (add 3 (len $cfg.copilotProxy.inferenceHosts) (len $hosts) (ternary 1 0 $cfg.publicPassthrough.enabled) (ternary 1 0 $cfg.proxy.enabled)) 64) }}{{ fail "shared proxy exceeds the Gateway limit of 64 listeners" }}{{ end -}}
+{{- if and $cfg.copilotProxy.enabled (gt (add 2 (len $copilotProvider.inspectionHosts) (len $hosts) (ternary 1 0 $cfg.publicPassthrough.enabled) (ternary 1 0 $cfg.proxy.enabled)) 64) }}{{ fail "shared proxy exceeds the Gateway limit of 64 listeners" }}{{ end -}}
 {{- if gt (len $destinations) 256 }}{{ fail "aggregate model destinations exceed 256" }}{{ end -}}
 {{- $localTargets := dict -}}
 {{- range $binding := $effective -}}
@@ -449,6 +450,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if not (hasKey . "_gatewayRevision") -}}
 {{- $revision := dict "endpointAuthVersion" 1 "identityTelemetryVersion" 2 "admissionVersion" 6 "catalogVersion" 3 "bindings" (include "infra-agentgateway.aiBindings" . | fromJsonArray) "approvedOidcClients" .Values.aiGateway.approvedOidcClients "profiles" (.Files.Get "catalog/ai-profiles.yaml" | fromYaml) "models" (include "infra-agentgateway.effectiveModels" . | fromYamlArray) "mcp" (include "infra-agentgateway.effectiveMcpServers" . | fromYamlArray) -}}
 {{- if .Values.aiGateway.selfHosted.enabled }}{{ $_ := set $revision "native" (include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray) }}{{ end -}}
+{{- if .Values.aiGateway.copilotProxy.enabled }}{{ $_ := set $revision "copilot" (include "infra-agentgateway.copilotProfile" . | fromJson) }}{{ end -}}
 {{- $_ := set . "_gatewayRevision" ($revision | toJson | sha256sum) -}}
 {{- end -}}
 {{- get . "_gatewayRevision" -}}

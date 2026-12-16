@@ -1,0 +1,12 @@
+# A client hint selects only how optional metadata is discarded, never access.
+integrationIds: [vs-chat, visualstudio-chat]
+stripUnsupportedEditorVersion: true
+discardHeaders:
+  - x-client-machine-id
+  - x-client-version
+  - x-github-client-version
+  - x-vs-machine-id
+  - x-vs-session-id
+  - x-copilot-session-id
+  - x-copilot-request-id
+  - x-session-id

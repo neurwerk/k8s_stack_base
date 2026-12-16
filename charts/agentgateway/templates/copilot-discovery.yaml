@@ -1,21 +1,23 @@
-{{- define "infra-agentgateway.copilotCredential" -}}
-("authorization" in request.headers && size(request.headers.raw()["authorization"]) == 1 && size(request.headers["authorization"]) <= 8192 && request.headers["authorization"].matches({{ ternary `^token [A-Za-z0-9._~-]+$` `^Bearer [A-Za-z0-9._~+/:;=-]+$` (eq . "api.github.com") | toJson }}))
-{{- end }}
 {{- if .Values.aiGateway.copilotProxy.enabled }}
-{{- range $host := prepend .Values.aiGateway.copilotProxy.inferenceHosts "api.github.com" }}
-{{- if not (has $host (list "api.github.com" "api.githubcopilot.com" "api.business.githubcopilot.com" "api.individual.githubcopilot.com")) }}{{ continue }}{{ end }}
+{{- $provider := include "infra-agentgateway.copilotProfile" . | fromJson }}
+{{- $discovery := $provider.discovery }}
+{{- $editorVersion := printf `request.headers["editor-version"].matches(%s)` ($discovery.editorVersionPattern | toJson) }}
+{{- $strip := $discovery.discardHeaders }}
+{{/* Each removal stage accepts at most 16 names. Check the complete set again at the backend. */}}
+{{- $metadata := concat $provider.discardHeaders $discovery.subscriptionDiscardHeaders }}
+{{- if or (gt (len $strip) 16) (gt (len $metadata) 32) }}{{ fail "Copilot discovery header removal exceeds the available stages" }}{{ end }}
+{{- $split := min 16 (len $metadata) | int }}
+{{- range $host := $provider.inspectionHosts }}
+{{- $native := has $host $provider.subscriptionHosts }}
+{{- $signIn := eq $host $provider.signInHost }}
+{{- if not (or $native $signIn (has $host $provider.modelsOnlyHosts)) }}{{ fail "unsupported Copilot discovery host" }}{{ end }}
 {{- $section := replace "." "-" $host }}
 {{- $name := printf "copilot-read-%s" $section }}
-{{- $paths := ternary (list "/copilot_internal/v2/token" "/copilot_internal/user") (list "/models") (eq $host "api.github.com") }}
-{{- $native := has $host (list "api.githubcopilot.com" "api.business.githubcopilot.com") }}
-{{- if $native }}{{ $paths = append $paths "/meta" }}{{ end }}
+{{- $paths := ternary $discovery.signInPaths $discovery.modelPaths $signIn }}
+{{- if $native }}{{ $paths = concat $paths $discovery.subscriptionPaths }}{{ end }}
 {{- $admission := dict "root" $ "entry" (dict "mode" "forward_proxy") "binding" (dict "id" "copilot-forward-proxy") }}
-{{- $strip := list "vscode-sessionid" "vscode-machineid" "editor-device-id" "x-vscode-user-agent-library-version" "x-agent-task-id" "x-interaction-id" "x-interaction-type" "x-initiator" "openai-intent" "sec-fetch-mode" "accept-language" "accept-encoding" "connection" "content-type" "content-length" "x-request-id" }}
-{{/* Each removal stage accepts at most 16 names. Discard client metadata before the backend checks it. */}}
-{{- $transport := list "if-none-match" "if-modified-since" "cache-control" "pragma" "request-id" "x-correlation-id" "x-github-request-id" "request-context" "traceparent" "tracestate" "baggage" "x-session-id" "x-client-machine-id" "x-client-version" "x-github-client-version" }}
-{{- $editor := list "x-vs-machine-id" "x-vs-machineid" "x-vs-session-id" "x-vs-sessionid" "x-copilot-api-version" "x-copilot-client-version" "x-copilot-request-id" "x-copilot-session-id" "x-copilot-tracking-id" "editor-session-id" "copilot-harness-id" "copilot-language-server-version" "openai-organization" "x-policy-id" }}
 {{- $accepted := concat $strip (list "host" "authorization" "accept" "user-agent" "x-github-api-version" "editor-version" "editor-plugin-version" "copilot-integration-id") }}
-{{- if $native }}{{ $accepted = concat $accepted $transport $editor }}{{ end }}
+{{- if $native }}{{ $accepted = concat $accepted $metadata }}{{ end }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -33,7 +35,7 @@ spec:
       {{- if $native }}
       filters:
         - type: RequestHeaderModifier
-          requestHeaderModifier: {remove: {{ $transport | toJson }}}
+          requestHeaderModifier: {remove: {{ slice $metadata 0 $split | toJson }}}
       {{- end }}
       backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: {{ $name }}}]
 ---
@@ -46,7 +48,7 @@ spec:
     phase: PostRouting
     {{- if $native }}
     transformation:
-      request: {remove: {{ $editor | toJson }}}
+      request: {remove: {{ slice $metadata $split | toJson }}}
     {{- end }}
     authorization:
       action: Allow
@@ -59,10 +61,14 @@ spec:
             request.method == "GET" && request.pathAndQuery in {{ $paths | toJson }} &&
             size(request.body) == 0 && !("transfer-encoding" in request.headers) &&
             (!("content-length" in request.headers) || request.headers["content-length"] == "0") &&
-            (!("editor-version" in request.headers) || request.headers["editor-version"].matches("(?i)^(vscode(-insiders)?|visualstudio|vs)/[0-9]{1,10}([.][0-9]{1,10}){1,3}(-(insider|pre|rc)([.][0-9]{1,10})?|[+][0-9]{1,10}[.][0-9]{1,10})?$")) &&
-            (!("editor-plugin-version" in request.headers) || request.headers["editor-plugin-version"].matches("(?i)^copilot(-chat)?/[0-9]{1,10}([.][0-9]{1,10}){1,3}(-(insider|pre|rc)([.][0-9]{1,10})?|[+][a-f0-9]{7,40})?$")) &&
-            (!("copilot-integration-id" in request.headers) || request.headers["copilot-integration-id"] in ["vscode-chat","vs-chat","visualstudio-chat"]) &&
-            (!("x-github-api-version" in request.headers) || request.headers["x-github-api-version"] in ["2022-11-28","2025-05-01","2025-10-01"]) &&
+            (!("editor-version" in request.headers) || {{ $editorVersion }}
+            {{- if $native }}
+            || ("copilot-integration-id" in request.headers && request.headers["copilot-integration-id"] in {{ $provider.stripVersions | toJson }})
+            {{- end -}}
+            ) &&
+            (!("editor-plugin-version" in request.headers) || request.headers["editor-plugin-version"].matches({{ $discovery.pluginVersionPattern | toJson }})) &&
+            (!("copilot-integration-id" in request.headers) || request.headers["copilot-integration-id"] in {{ $provider.integrationIds | toJson }}) &&
+            (!("x-github-api-version" in request.headers) || request.headers["x-github-api-version"].matches({{ $discovery.apiVersionPattern | toJson }})) &&
             request.headers.raw().all(h, h in {{ $accepted | toJson }} &&
             size(request.headers.raw()[h]) == 1 && (h == "authorization" || size(request.headers[h]) <= 512))
     retry: {attempts: 1, precondition: 'false', codes: []}
@@ -83,6 +89,11 @@ spec:
           - {name: host, value: {{ $host | toJson | squote }}}
           - {name: accept, value: '"application/json"'}
           - {name: user-agent, value: '"Neurwerk-Copilot-Proxy"'}
+          {{- if $native }}
+          - name: editor-version
+            value: >-
+              ("editor-version" in request.headers && {{ $editorVersion }}) ? request.headers["editor-version"] : null
+          {{- end }}
     authorization:
       action: Allow
       policy:
@@ -93,9 +104,9 @@ spec:
             metadata.neurwerk_identity.method == "GET" &&
             metadata.neurwerk_identity.provider_headers == ["authorization"] &&
             {{- if $native }}
-            request.headers.raw().all(h, !(h in {{ concat $transport $editor | toJson }})) &&
+            request.headers.raw().all(h, !(h in {{ $metadata | toJson }})) &&
             {{- end }}
             request.pathAndQuery in {{ $paths | toJson }} && size(request.body) == 0 &&
-            ({{ include "infra-agentgateway.copilotCredential" $host }})
+            ({{ include "infra-agentgateway.copilotCredential" (dict "root" $ "host" $host) }})
 {{- end }}
 {{- end }}

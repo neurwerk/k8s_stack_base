@@ -74,14 +74,17 @@ spec:
 {{- range $binding.models }}{{ $_ := set $credentials .name .credentialSources }}{{ end }}
 {{- $profile := (first $binding.wsEntries).operation.profile }}
 {{- $controls := list "openai-beta" }}
+{{- $discard := list "originator" "version" "session_id" "x-codex-turn-state" "x-codex-turn-metadata" }}
 {{- if eq $profile "openai-codex-responses-v1" }}
 {{- $controls = append $controls "chatgpt-account-id" }}
 {{- else if $binding.copilot }}
-{{- $controls = list "editor-version" "editor-plugin-version" "copilot-integration-id" "x-github-api-version" "openai-intent" "x-initiator" "openai-beta" }}
+{{- $provider := include "infra-agentgateway.copilotProfile" $ | fromJson }}
+{{- $controls = $provider.websocketControls }}
+{{- $discard = concat $discard $provider.discardHeaders }}
+{{- if gt (len $discard) 16 }}{{ fail "Copilot WebSocket header removal exceeds 16 names" }}{{ end }}
 {{- end }}
 {{- $handshake := concat $controls (list "host" "connection" "upgrade" "sec-websocket-version" "sec-websocket-key" "authorization") }}
 {{- $strip := list "x-request-id" "forwarded" "x-forwarded-host" "x-forwarded-for" "x-forwarded-port" "x-forwarded-proto" "x-forwarded-server" "x-real-ip" "accept" "accept-encoding" "user-agent" "origin" "sec-websocket-extensions" "content-length" }}
-{{- $discard := list "originator" "version" "session_id" "x-codex-turn-state" "x-codex-turn-metadata" }}
 {{- range $entry := $binding.wsEntries }}
 {{- $_ := set $paths (printf "%s:%s" $entry.mode $entry.source) $entry.path }}
 {{- $_ := set $sources $entry.source true }}
@@ -195,7 +198,7 @@ spec:
             {{- if eq $source "global" }}
             !("authorization" in request.headers) &&
             {{- else if $binding.copilot }}
-            {{ include "infra-agentgateway.copilotCredential" $binding.host }} &&
+            {{ include "infra-agentgateway.copilotCredential" (dict "root" $ "host" $binding.host) }} &&
             {{- else }}
             {{ include "infra-agentgateway.validProvider" "authorization" }} &&
             {{- end }}

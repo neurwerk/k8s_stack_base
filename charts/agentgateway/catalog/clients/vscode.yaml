@@ -1,0 +1,3 @@
+integrationIds: [vscode-chat]
+stripUnsupportedEditorVersion: false
+discoveryOnlyHeaders: [vscode-sessionid, vscode-machineid, editor-device-id, x-vscode-user-agent-library-version]

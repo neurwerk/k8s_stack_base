@@ -162,6 +162,7 @@
           "additionalProperties": false,
           "properties": {
             "enabled": {"type": "boolean"},
+            "githubApiPassthrough": {"type": "boolean"},
             "traefikIngress": {"type": "boolean"},
             "networkMode": {"enum": ["tailnet", "private-lan", "office-subnet"]},
             "requestLogLevel": {"enum": ["info", "debug"]},

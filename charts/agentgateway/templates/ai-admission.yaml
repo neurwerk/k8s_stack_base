@@ -16,7 +16,7 @@
 {{- end }}
 {{- end }}
 {{- if .Values.aiGateway.copilotProxy.enabled }}
-{{- range $host := prepend .Values.aiGateway.copilotProxy.inferenceHosts "api.github.com" }}
+{{- range $host := (include "infra-agentgateway.copilotProfile" . | fromJson).inspectionHosts }}
 {{- $listeners = append $listeners (dict "name" (printf "copilot-%s" (replace "." "-" $host)) "gateway" "copilot-forward-proxy" "section" (replace "." "-" $host) "mode" "forward_proxy" "host" $host "copilot" true "entries" (list (dict "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" "authorization"))) }}
 {{- end }}
 {{- end }}
@@ -169,7 +169,7 @@ spec:
         {{- if not $proxy }}{{ $condition = printf "%s && !(%s)" $path $discovery }}{{ end }}
         {{- $valid := "false" }}
         {{- if eq $entry.source "override" }}{{ $valid = include "infra-agentgateway.validProvider" $entry.credentialHeader }}{{ end }}
-        {{- if $listener.copilot }}{{ $valid = include "infra-agentgateway.copilotCredential" $listener.host }}{{ end }}
+        {{- if $listener.copilot }}{{ $valid = include "infra-agentgateway.copilotCredential" (dict "root" $ "host" $listener.host) }}{{ end }}
         {{- $condition = printf "%s && %s(%s)" $condition (ternary "" "!" (eq $variant "provider")) $valid }}
         {{- if eq $variant "provider" }}{{ $preserve = $entry.credentialHeader }}{{ end }}
         {{- end }}
