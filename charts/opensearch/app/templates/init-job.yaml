@@ -53,8 +53,8 @@ spec:
                           print(f'OpenSearch ready (HTTP {resp.status_code})')
                           break
                       print(f'  Attempt {i}/30: HTTP {resp.status_code}, retrying...')
-                  except Exception as e:
-                      print(f'  Attempt {i}/30: {e}, retrying...')
+                  except Exception:
+                      print(f'  Attempt {i}/30: transport_error, retrying...')
                   if i == 30:
                       print('ERROR: OpenSearch not ready after 30 attempts')
                       sys.exit(1)
