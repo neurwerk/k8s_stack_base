@@ -9,6 +9,11 @@
       "properties": {
         "enabled": {"type": "boolean"},
         "server": {"enum": ["auth", "operations"]},
+        "recipientConfigMap": {
+          "type": "string",
+          "maxLength": 253,
+          "pattern": "^$|^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+        },
         "toolingImage": {"type": "string"},
         "nativeImages": {
           "type": "object",

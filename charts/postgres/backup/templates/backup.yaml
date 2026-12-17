@@ -10,6 +10,7 @@
 {{- range $image := list $tooling $native -}}
 {{- if not (regexMatch `^.+:[^/@]+@sha256:[a-f0-9]{64}$` $image) -}}{{ fail "Backup images require full version tags and verified sha256 digests" }}{{- end -}}
 {{- end -}}
+{{- $recipient := required "postgresBackup.recipientConfigMap must name the public encryption certificate ConfigMap" $b.recipientConfigMap -}}
 {{- $name := printf "%s-backup" $server -}}
 {{- $database := index .Values (ternary "postgresAuth" "postgresOperations" (eq $b.server "auth")) | default dict -}}
 {{- $storage := $database.persistence | default dict -}}
@@ -68,41 +69,27 @@ spec:
                       app.kubernetes.io/name: postgres-backup-download
                       app.kubernetes.io/instance: {{ $name }}
                   topologyKey: kubernetes.io/hostname
+          initContainers:
+            - name: stage
+              image: {{ $tooling | quote }}
+              command: [postgres-backup, stage]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources: {{- toYaml $b.resources | nindent 16 }}
+              volumeMounts:
+                - {name: runtime, mountPath: /runtime}
           containers:
             - name: dump
               image: {{ $native | quote }}
-              command: [/bin/sh, -ec]
-              args:
-                - |
-                  umask 077
-                  cd /backups
-                  work=$(mktemp -d .backup-XXXXXXXX)
-                  trap 'rm -rf -- "$work"' EXIT
-                  name="postgres-{{ $b.server }}-$(date -u +%Y-%m-%dT%H-%M-%SZ)-$(cut -c1-8,10-13 /proc/sys/kernel/random/uuid).tar"
-                  inventory() {
-                    psql -XAwqt -v ON_ERROR_STOP=1 -c 'SELECT json_agg(datname ORDER BY datname) FROM pg_database'
-                  }
-                  eligible=$(psql -XAwqt -v ON_ERROR_STOP=1 -c "SELECT rolsuper AND NOT pg_is_in_recovery() AND NOT EXISTS (SELECT FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')) FROM pg_roles WHERE rolname = current_user")
-                  if [ "$eligible" != t ]; then
-                    echo "Backup requires a primary, a superuser and only built-in tablespaces" >&2
-                    exit 1
-                  fi
-                  inventory > "$work/before"
-                  pg_basebackup -w -D - -Ft -X fetch --manifest-checksums=SHA256 > "$work/$name"
-                  inventory > "$work/after"
-                  cmp -s "$work/before" "$work/after"
-                  (cd "$work" && sha256sum "$name" > "$name.sha256")
-                  mv "$work/$name.sha256" .
-                  mv "$work/$name" .
-                  echo "Completed backup: $name"
+              command: [/bin/bash, /runtime/backup.sh]
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
                 capabilities: {drop: [ALL]}
               resources: {{- toYaml $b.resources | nindent 16 }}
               env:
-                - {name: PGDATABASE, value: postgres}
-                - {name: PGCONNECT_TIMEOUT, value: "10"}
                 - {name: PGHOST, value: {{ $server | quote }}}
                 - {name: PGPORT, value: "5432"}
                 - {name: PGUSER, value: {{ ternary "postgres" "documentdb" (eq $b.server "auth") | quote }}}
@@ -112,11 +99,36 @@ spec:
                   valueFrom:
                     secretKeyRef: {name: {{ $server }}-secret, key: admin-password}
               volumeMounts:
-                - {name: backups, mountPath: /backups}
+                - {name: runtime, mountPath: /runtime}
                 {{- if eq $b.server "auth" }}
                 - {name: ca, mountPath: /ca, readOnly: true}
                 {{- end }}
+            - name: collect
+              image: {{ $tooling | quote }}
+              command: [postgres-backup, collect]
+              args: [--server, {{ $b.server | quote }}, --timeout, {{ sub $b.activeDeadlineSeconds 30 | quote }}]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources: {{- toYaml $b.resources | nindent 16 }}
+              env:
+                - {name: BACKUP_NATIVE_IMAGE, value: {{ $native | quote }}}
+                - {name: BACKUP_TOOLING_IMAGE, value: {{ $tooling | quote }}}
+              volumeMounts:
+                - {name: runtime, mountPath: /runtime}
+                # Pin the same recipient for both encrypted files during certificate rotation.
+                - {name: recipient, mountPath: /recipient/certificate.pem, subPath: certificate.pem, readOnly: true}
+                # Earlier versions wrote plaintext archives at the root of the retained PVC.
+                - {name: backups, mountPath: /backups, subPath: encrypted-v1}
           volumes:
+            - name: runtime
+              emptyDir: {medium: Memory, sizeLimit: 16Mi}
+            - name: recipient
+              configMap:
+                name: {{ $recipient | quote }}
+                items:
+                  - {key: certificate.pem, path: certificate.pem}
             - name: backups
               persistentVolumeClaim: {claimName: {{ $name }}}
             {{- if eq $b.server "auth" }}
@@ -169,7 +181,7 @@ spec:
               command: [python, -c, "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
             periodSeconds: 5
           volumeMounts:
-            - {name: backups, mountPath: /backups, readOnly: true}
+            - {name: backups, mountPath: /backups, subPath: encrypted-v1, readOnly: true}
       volumes:
         - name: backups
           persistentVolumeClaim: {claimName: {{ $name }}}

@@ -572,7 +572,7 @@ spec:
       appVersion: '18.6'
     - path: charts/postgres/backup
       name: infra-postgres-backup
-      version: 1.0.0
+      version: 2.0.0
       appVersion: '1'
     - path: charts/postgres/documentdb-addon
       name: documentdb-addon
