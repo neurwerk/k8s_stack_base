@@ -10,11 +10,11 @@ Client configuration owns source selection and readiness gates. Stage required n
 
 With a compatible Tooling image, `authKeycloak.activeDirectory.directoryGroups.enabled` imports directory groups under `/ldap_groups` without roles. Access-mapped names and `directoryGroups.excludePrefixes` are excluded; applications use the resulting exact paths.
 
-Use the selected release's standalone setup CLI for OpenBao catalog preparation; its revision is independent of the Tooling container image. Follow [OpenBao operations](https://github.com/neurwerk/docs/blob/main/dev/operations/openbao.md) for bootstrap, reconciliation, and credential changes. Reconcile existing installations rather than bootstrapping them again.
+Use the selected release's standalone setup CLI for OpenBao catalog preparation; its revision is independent of the Tooling container image. Follow [OpenBao operations](https://github.com/neurwerk/docs_dev/blob/main/operations/openbao.md) for bootstrap, reconciliation, and credential changes. Reconcile existing installations rather than bootstrapping them again.
 
 ## Adoption and upgrades
 
-Follow the shared [platform upgrade procedure](https://github.com/neurwerk/docs/blob/main/dev/operations/upgrades.md) for signed-tag verification, compatibility review, client adoption, and authorized reconciliation. Read the [release instructions](../releases/README.md) and [earlier migrations](../../release/migrations) for every crossed release. Package presence, a newer version, or successful chart rendering does not establish upgrade compatibility.
+Follow the shared [platform upgrade procedure](https://github.com/neurwerk/docs_dev/blob/main/operations/upgrades.md) for signed-tag verification, compatibility review, client adoption, and authorized reconciliation. Read the [release instructions](../releases/README.md) and [earlier migrations](../../release/migrations) for every crossed release. Package presence, a newer version, or successful chart rendering does not establish upgrade compatibility.
 
 - [Upgrade to 0.3.27](../releases/upgrade-0.3.27.md) covers binding routes, setup prerequisites, inspection trust, and the LibreChat ownership crossover.
 - [Agentgateway 1.7 upgrade](agentgateway-upgrade.md) covers the coordinated monitoring/CRD upgrade and Langfuse session grouping.
@@ -26,6 +26,6 @@ Keep resource ownership singular during package moves. In particular, LibreChat 
 
 ## Verification and recovery
 
-After authorized deployment, use the shared [post-deployment checks](https://github.com/neurwerk/docs/blob/main/dev/operations/upgrades.md#after-deployment) to verify exact Flux source revisions, Kustomizations, HelmReleases, warning events, and affected applications. Verify secret-delivery readiness without exposing values, then check the affected login or gateway path, retained data, and bounded logs. Controller readiness alone does not prove application readiness.
+After authorized deployment, use the shared [post-deployment checks](https://github.com/neurwerk/docs_dev/blob/main/operations/upgrades.md#after-deployment) to verify exact Flux source revisions, Kustomizations, HelmReleases, warning events, and affected applications. Verify secret-delivery readiness without exposing values, then check the affected login or gateway path, retained data, and bounded logs. Controller readiness alone does not prove application readiness.
 
 Use the target manifest's declared recovery path and applicable migration procedure. A Git or Helm revert cannot undo database migrations, CRD storage changes, or persistent-data changes. If activation fails, preserve shared state and follow the approved repair or restore procedure; do not assume that selecting an older Base tag is a supported downgrade.

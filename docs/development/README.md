@@ -26,7 +26,7 @@ CI also checks the Python lockfile, release prose, and the lightweight hooks in 
 
 ## Changing packages
 
-Keep shared deployment changes in the owning product's chart and release package. Keep application logic in its component repository and client-specific settings in the client repository. Preserve Kubernetes resource names unless the change includes an approved migration. The shared [deployment conventions](https://github.com/neurwerk/docs/blob/main/dev/conventions/deployment.md) cover values precedence, schema expectations, chart versioning, and dependency archives.
+Keep shared deployment changes in the owning product's chart and release package. Keep application logic in its component repository and client-specific settings in the client repository. Preserve Kubernetes resource names unless the change includes an approved migration. The shared [deployment conventions](https://github.com/neurwerk/docs_dev/blob/main/conventions/deployment.md) cover values precedence, schema expectations, chart versioning, and dependency archives.
 
 For an intentional chart dependency update, review `Chart.yaml`, `Chart.lock`, and the packaged archives together. Ordinary validation must not regenerate them. `make helm-deps` rebuilds archives from committed locks and is a preparation command, not a validation fix.
 
@@ -40,4 +40,4 @@ mise exec -- make check
 mise exec -- make release-check
 ```
 
-Release preparation also needs consistent `VERSION`, release configuration, changelog, migration guidance, and Git provenance. Use the shared [image release procedure](https://github.com/neurwerk/docs/blob/main/dev/operations/image-releases.md) and [platform-release CLI reference](https://github.com/neurwerk/k8s_stack_tooling/blob/main/cli_tools/platform_release/README.md) for publication mechanics. Local validation does not publish a release or select it for a client.
+Release preparation also needs consistent `VERSION`, release configuration, changelog, migration guidance, and Git provenance. Use the shared [image release procedure](https://github.com/neurwerk/docs_dev/blob/main/operations/image-releases.md) and [platform-release CLI reference](https://github.com/neurwerk/k8s_stack_tooling/blob/main/cli_tools/platform_release/README.md) for publication mechanics. Local validation does not publish a release or select it for a client.
