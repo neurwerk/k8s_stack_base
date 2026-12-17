@@ -14,8 +14,6 @@ The Base chart is the main Helm chart and the foundation of neurwerk.base. See t
 | [API Key Bridge](https://github.com/neurwerk/k8s_stack_keycloak_api_key_bridge) | Issues and validates API keys using Keycloak permissions. |
 | [Keycloak Theme](https://github.com/neurwerk/k8s_stack_keycloak_theme) | Keycloak login and email themes. |
 
-Neurwerk also maintains forks of [Docling Jobkit](https://github.com/neurwerk/external_docling-jobkit) and [LibreRegistration](https://github.com/neurwerk/external_libreregistration).
-
 ## Add-ons
 
 Optional products are packaged separately from Base. See each repository's documentation and release manifest for availability and prerequisites.
