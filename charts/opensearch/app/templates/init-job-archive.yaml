@@ -52,8 +52,8 @@ spec:
                           print(f'OpenSearch ready (HTTP {resp.status_code})')
                           break
                       print(f'  Attempt {i}/60: HTTP {resp.status_code}, retrying...')
-                  except Exception as e:
-                      print(f'  Attempt {i}/60: {e}, retrying...')
+                  except Exception:
+                      print(f'  Attempt {i}/60: transport_error, retrying...')
                   if i == 60:
                       print('ERROR: OpenSearch not ready after 60 attempts')
                       sys.exit(1)
@@ -61,12 +61,19 @@ spec:
               "
 
               # Register snapshot repository (idempotent: PUT returns 200 if already exists).
-              echo "Registering snapshot repository {{ .Values.monitorOpensearchWrapper.archive.repoName }}..."
-              python3 -c "
-              import os, sys, json, requests
+              python3 -u - <<'PY'
+              import os, sys, requests
               base_url = os.environ['OPENSEARCH_INTERNAL_URL'].rstrip('/')
               auth = (os.environ['OPENSEARCH_ADMIN_USER'], os.environ['OPENSEARCH_ADMIN_PASSWORD'])
               repo_name = os.environ['ARCHIVE_REPO_NAME']
+
+              def archive_request(operation, send, path, **options):
+                  try:
+                      return send(base_url + path, auth=auth, verify='/certs/ca.crt', **options)
+                  except Exception:
+                      sys.exit(f'ERROR: {operation} failed (transport_error)')
+
+              print('Registering snapshot repository...')
               body = {
                   'type': 's3',
                   'settings': {
@@ -80,24 +87,17 @@ spec:
                       'max_restore_bytes_per_sec': '40mb'
                   }
               }
-              resp = requests.put(
-                  f'{base_url}/_snapshot/{repo_name}',
-                  auth=auth, json=body, timeout=30, verify='/certs/ca.crt'
+              resp = archive_request(
+                  'Repository registration', requests.put, f'/_snapshot/{repo_name}', json=body, timeout=30
               )
               if resp.status_code not in (200, 201):
-                  print(f'ERROR: Failed to register repository (HTTP {resp.status_code}): {resp.text}')
-                  sys.exit(1)
-              print(f'Repository {repo_name} registered (HTTP {resp.status_code})')
-              "
+                  sys.exit(f'ERROR: Failed to register repository (HTTP {resp.status_code})')
+              print(f'Repository registered (HTTP {resp.status_code})')
 
               # Create ISM policy (idempotent: PUT returns 200 if already exists).
-              echo "Creating ISM policy fluent-bit-archive..."
-              python3 -c "
-              import os, sys, json, requests
-              base_url = os.environ['OPENSEARCH_INTERNAL_URL'].rstrip('/')
-              auth = (os.environ['OPENSEARCH_ADMIN_USER'], os.environ['OPENSEARCH_ADMIN_PASSWORD'])
+              print('Creating ISM policy fluent-bit-archive...')
               hot_days = os.environ['ARCHIVE_HOT_DAYS']
-              repo_name = os.environ['ARCHIVE_REPO_NAME']
+              policy_path = '/_plugins/_ism/policies/fluent-bit-archive'
               body = {
                   'policy': {
                       'description': f'Snapshot and delete fluent-bit indices after {hot_days} days',
@@ -137,46 +137,35 @@ spec:
                       }
                   }
               }
-              resp = requests.put(
-                  f'{base_url}/_plugins/_ism/policies/fluent-bit-archive',
-                  auth=auth, json=body, timeout=30, verify='/certs/ca.crt'
-              )
+              resp = archive_request('Policy creation', requests.put, policy_path, json=body, timeout=30)
               if resp.status_code == 409:
                   print(f'ISM policy fluent-bit-archive already exists (HTTP 409), updating...')
                   # Delete and recreate to avoid version-conflict on re-runs
-                  resp_del = requests.delete(
-                      f'{base_url}/_plugins/_ism/policies/fluent-bit-archive',
-                      auth=auth, timeout=30, verify='/certs/ca.crt'
-                  )
+                  resp_del = archive_request('Policy deletion', requests.delete, policy_path, timeout=30)
                   if resp_del.status_code not in (200, 201):
-                      print(f'WARNING: Could not delete existing policy (HTTP {resp_del.status_code}): {resp_del.text}')
-                  resp = requests.put(
-                      f'{base_url}/_plugins/_ism/policies/fluent-bit-archive',
-                      auth=auth, json=body, timeout=30, verify='/certs/ca.crt'
-                  )
+                      print(f'WARNING: Could not delete existing policy (HTTP {resp_del.status_code})')
+                  resp = archive_request('Policy update', requests.put, policy_path, json=body, timeout=30)
               if resp.status_code not in (200, 201):
-                  print(f'ERROR: Failed to create ISM policy (HTTP {resp.status_code}): {resp.text}')
-                  sys.exit(1)
+                  sys.exit(f'ERROR: Failed to create ISM policy (HTTP {resp.status_code})')
               print(f'ISM policy fluent-bit-archive created (HTTP {resp.status_code})')
-              "
 
               # Attach ISM policy to existing fluent-bit indices (idempotent).
-              echo "Attaching ISM policy to existing fluent-bit-* indices..."
-              python3 -c "
-              import os, sys, json, requests
-              base_url = os.environ['OPENSEARCH_INTERNAL_URL'].rstrip('/')
-              auth = (os.environ['OPENSEARCH_ADMIN_USER'], os.environ['OPENSEARCH_ADMIN_PASSWORD'])
-              resp = requests.post(
-                  f'{base_url}/_plugins/_ism/add/fluent-bit-*',
-                  auth=auth, json={'policy_id': 'fluent-bit-archive'},
-                  timeout=60, verify='/certs/ca.crt'
+              print('Attaching ISM policy to existing fluent-bit-* indices...')
+              resp = archive_request(
+                  'Policy attachment', requests.post, '/_plugins/_ism/add/fluent-bit-*',
+                  json={'policy_id': 'fluent-bit-archive'}, timeout=60
               )
               if resp.status_code not in (200, 201):
-                  print(f'ERROR: Failed to attach ISM policy (HTTP {resp.status_code}): {resp.text}')
-                  sys.exit(1)
-              body = resp.json()
-              print(f'ISM policy attached to existing indices: {json.dumps(body)}')
-              "
+                  sys.exit(f'ERROR: Failed to attach ISM policy (HTTP {resp.status_code})')
+              try:
+                  result = resp.json()
+              except ValueError:
+                  sys.exit(f'ERROR: Policy attachment failed (HTTP {resp.status_code}, invalid_response)')
+              if isinstance(result, dict) and result.get('failures') is True:
+                  print(f'WARNING: ISM policy attachment reported failures (HTTP {resp.status_code})')
+              else:
+                  print(f'ISM policy attachment completed (HTTP {resp.status_code})')
+              PY
 
               echo "Archive provisioning complete."
           env:
