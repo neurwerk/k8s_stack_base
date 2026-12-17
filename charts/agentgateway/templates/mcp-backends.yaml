@@ -40,6 +40,10 @@ spec:
           protocol: StreamableHTTP
           policies:
             {{- include "infra-agentgateway.contextforgeTLS" $ | nindent 12 }}
+            {{- with get ((index $.Values "mcp-servers").contextforgeTimeoutSeconds | default dict) $serverName }}
+            http:
+              requestTimeout: {{ printf "%ds" (int .) | quote }}
+            {{- end }}
           {{- else }}
           {{- if .workload }}
           backendRef:

@@ -57,6 +57,14 @@ spec:
             {{- end }}
             - {name: SSL_CERT_FILE, value: /trust/ca.crt}
             - {name: GUNICORN_WORKERS, value: "1"}
+            {{- /* ContextForge has one shared ceiling; AgentGateway enforces each route's limit. */}}
+            {{- $toolTimeout := 60 }}
+            {{- range (index .Values "mcp-servers").contextforgeTimeoutSeconds }}
+            {{- $toolTimeout = max $toolTimeout . }}
+            {{- end }}
+            {{- if gt (int $toolTimeout) 60 }}
+            - {name: TOOL_TIMEOUT, value: {{ $toolTimeout | quote }}}
+            {{- end }}
             - {name: MCPGATEWAY_SKIP_MIGRATIONS, value: "true"}
           resources:
             {{- .Values.contextforge.resources | toYaml | nindent 12 }}

@@ -138,6 +138,9 @@
 {{- end -}}
 {{- if gt (len $ownerIds) 256 }}{{ fail "gateway configuration supports at most 256 aggregate provider/server entries" }}{{ end -}}
 {{- if not (kindIs "slice" $mcp.contextforgeRoutesEnabled) -}}{{ fail "mcp-servers.contextforgeRoutesEnabled must be a list" }}{{- end -}}
+{{- range $name, $_ := $mcp.contextforgeTimeoutSeconds -}}
+{{- if not (has $name $mcp.contextforgeRoutesEnabled) -}}{{ fail (printf "mcp-servers.contextforgeTimeoutSeconds: %q is not an enabled ContextForge route" $name) }}{{- end -}}
+{{- end -}}
 {{- $selectedNative := list -}}
 {{- range $mcpServers -}}{{- if .contextforge -}}{{- $selectedNative = append $selectedNative .name -}}{{- end -}}{{- end -}}
 {{- range $mcp.contextforgeRoutesEnabled -}}
