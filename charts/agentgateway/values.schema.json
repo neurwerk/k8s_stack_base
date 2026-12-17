@@ -116,6 +116,10 @@
     "mcp-servers": {
       "type": "object", "not": {"required": ["servers"]},
       "properties": {
+        "contextforgeTimeoutSeconds": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 1, "maximum": 3600}
+        },
         "studioSetup": {
           "type": "object",
           "properties": {"oauthAppsEnabled": {"type": "boolean"}}
