@@ -269,7 +269,7 @@ Before enabling image inspection, install the exact Tooling prerequisites from t
   searches for faster diagnosis.
 - Preserve Docling error-level logs while continuing to suppress lower-level
   output, so conversion failures remain visible without logging document content.
-- Adopt OpenSearch reporting CLI `0.1.1` to wait for captured report downloads
+- Use dashboard reporting version `0.1.1` to wait for captured report downloads
   and fit dashboard panels to the generated PDF.
 - Give the read-only OpenSearch reporting identity access to Dashboards' saved-object
   index and stop report Jobs before email when that access is denied.

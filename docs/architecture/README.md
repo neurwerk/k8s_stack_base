@@ -26,4 +26,4 @@ Traefik exposes configured routes; AgentGateway selects bindings and checks call
 
 Keycloak owns platform identities and roles; API Key Bridge issues and validates platform keys. Provider credentials are separate from platform identity. OpenBao stores most application secrets, External Secrets delivers scoped fields, and certificate controllers own workload certificates. ContextForge owns personal MCP provider connections; its [setup guide](../../charts/contextforge/README.md) describes the publication and credential boundaries.
 
-The shared [architecture guide](https://github.com/neurwerk/docs/blob/main/dev/architecture/README.md) describes cross-repository request flows. The [deployment conventions](https://github.com/neurwerk/docs/blob/main/dev/conventions/deployment.md) define settings ownership, readiness gates, and resource ownership.
+The shared [architecture guide](https://github.com/neurwerk/docs_dev/blob/main/architecture/README.md) describes cross-repository request flows. The [deployment conventions](https://github.com/neurwerk/docs_dev/blob/main/conventions/deployment.md) define settings ownership, readiness gates, and resource ownership.

@@ -8,7 +8,7 @@ Check Gateway and route conditions, including backend references and Keycloak JW
 
 ## From 1.6 to 1.7
 
-Use this procedure when adopting a release whose [manifest](../../release/manifest.yaml) selects these components. Follow the shared [upgrade procedure](https://github.com/neurwerk/docs/blob/main/dev/operations/upgrades.md) for publication, adoption, backups, and reconciliation approval.
+Use this procedure when adopting a release whose [manifest](../../release/manifest.yaml) selects these components. Follow the shared [upgrade procedure](https://github.com/neurwerk/docs_dev/blob/main/operations/upgrades.md) for publication, adoption, backups, and reconciliation approval.
 
 | Component | Target |
 | --- | --- |
