@@ -14,17 +14,29 @@ class PostgresBackupTests(unittest.TestCase):
     def test_disabled_creates_nothing(self):
         self.assertEqual(documents(render("postgres/backup")), [])
 
+    def test_enabled_requires_public_recipient(self):
+        result = render(
+            "postgres/backup",
+            {"postgresBackup": {"enabled": True, "storageClassName": "synthetic"}},
+            namespace="infra-postgres-auth",
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("postgresBackup.recipientConfigMap", result.stderr)
+
     def test_server_scoped_manual_backup(self):
         for server, port in (("auth", 5432), ("operations", 9712)):
             with self.subTest(server=server):
                 native = f"example.invalid/postgres:18@sha256:{'a' * 64}"
+                tooling = f"example.invalid/tooling:1.0.0@sha256:{'b' * 64}"
                 result = render(
                     "postgres/backup",
                     {"postgresBackup": {
                         "enabled": True,
                         "server": server,
                         "nativeImages": {server: native},
-                        "toolingImage": f"example.invalid/tooling:1.0.0@sha256:{'b' * 64}",
+                        "toolingImage": tooling,
+                        "recipientConfigMap": "backup-recipient",
                         "storageClassName": "synthetic",
                     }},
                     namespace=f"infra-postgres-{server}",
@@ -33,8 +45,33 @@ class PostgresBackupTests(unittest.TestCase):
                 self.assertTrue(cron["spec"]["suspend"])
                 pod = cron["spec"]["jobTemplate"]["spec"]["template"]
                 self.assertFalse(pod["spec"]["automountServiceAccountToken"])
-                dump = next(c for c in pod["spec"]["containers"] if c["name"] == "dump")
+                (stage,) = pod["spec"]["initContainers"]
+                containers = {c["name"]: c for c in pod["spec"]["containers"]}
+                self.assertEqual(set(containers), {"dump", "collect"})
+                dump, collect = containers["dump"], containers["collect"]
+                self.assertEqual(stage["image"], tooling)
+                self.assertEqual(stage["command"], ["postgres-backup", "stage"])
                 self.assertEqual(dump["image"], native)
+                self.assertEqual(dump["command"], ["/bin/bash", "/runtime/backup.sh"])
+                self.assertEqual(collect["image"], tooling)
+                self.assertEqual(collect["command"], ["postgres-backup", "collect"])
+                self.assertEqual(collect["args"][:2], ["--server", server])
+                volumes = {v["name"]: v for v in pod["spec"]["volumes"]}
+                self.assertEqual(volumes["runtime"]["emptyDir"]["medium"], "Memory")
+                self.assertEqual(volumes["recipient"]["configMap"], {
+                    "name": "backup-recipient",
+                    "items": [{"key": "certificate.pem", "path": "certificate.pem"}],
+                })
+                runtime = {"name": "runtime", "mountPath": "/runtime"}
+                self.assertEqual(stage["volumeMounts"], [runtime])
+                self.assertIn(runtime, dump["volumeMounts"])
+                self.assertNotIn("backups", {m["name"] for m in dump["volumeMounts"]})
+                saved = {"name": "backups", "mountPath": "/backups", "subPath": "encrypted-v1"}
+                self.assertCountEqual(collect["volumeMounts"], [
+                    runtime, saved,
+                    {"name": "recipient", "subPath": "certificate.pem",
+                     "mountPath": "/recipient/certificate.pem", "readOnly": True},
+                ])
                 name = f"postgres-{server}-backup"
                 ingress = resource(result, "NetworkPolicy", f"{name}-database")["spec"]
                 self.assertEqual(ingress["ingress"][0]["ports"][0]["port"], port)
@@ -44,7 +81,12 @@ class PostgresBackupTests(unittest.TestCase):
                 )
                 download = resource(result, "Deployment")["spec"]["template"]["spec"]
                 self.assertFalse(download["automountServiceAccountToken"])
-                self.assertTrue(download["containers"][0]["volumeMounts"][0]["readOnly"])
+                (reader,) = download["containers"]
+                self.assertEqual(reader["command"], ["postgres-backup", "serve"])
+                self.assertEqual(reader["volumeMounts"], [{**saved, "readOnly": True}])
+                for container in (stage, collect, reader):
+                    self.assertNotIn("envFrom", container)
+                    self.assertFalse(any("valueFrom" in e for e in container.get("env", [])))
                 pvc = resource(result, "PersistentVolumeClaim")
                 self.assertEqual(pvc["metadata"]["annotations"]["helm.sh/resource-policy"], "keep")
                 self.assertFalse(any(d["kind"] in ("Service", "Ingress") for d in documents(result)))

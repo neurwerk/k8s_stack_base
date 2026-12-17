@@ -12,6 +12,14 @@ With a compatible Tooling image, `authKeycloak.activeDirectory.directoryGroups.e
 
 Use the selected release's standalone setup CLI for OpenBao catalog preparation; its revision is independent of the Tooling container image. Follow [OpenBao operations](https://github.com/neurwerk/docs_dev/blob/main/operations/openbao.md) for bootstrap, reconciliation, and credential changes. Reconcile existing installations rather than bootstrapping them again.
 
+## Manual PostgreSQL backups
+
+The [backup chart](../../charts/postgres/backup/values.yaml) is disabled by default. Before enabling it or upgrading an enabled installation to chart 2, put the recipient's public PEM certificate in the `certificate.pem` key of a ConfigMap in each selected database namespace. Use a valid RSA certificate of at least 3072 bits. Keep the private key off the cluster.
+
+Set `postgresBackup.recipientConfigMap` to that name and `postgresBackup.enabled` to `true` in the shared PostgreSQL values for the server and its backup release. The [Auth](../../releases/postgres/auth-backup.yaml) and [Operations](../../releases/postgres/operations-backup.yaml) templates stay suspended. Check free space for retained archives and twice the compressed export size, and ensure the server retains WAL throughout the export.
+
+Only the collector writes to `encrypted-v1` on the retained volume. The downloader reads only that directory. Earlier plaintext backups remain at the volume root; account for them separately before upgrading. Follow [PostgreSQL backups](https://github.com/neurwerk/docs_dev/blob/main/operations/postgres-backups.md) to copy and verify an archive.
+
 ## Adoption and upgrades
 
 Follow the shared [platform upgrade procedure](https://github.com/neurwerk/docs_dev/blob/main/operations/upgrades.md) for signed-tag verification, compatibility review, client adoption, and authorized reconciliation. Read the [release instructions](../releases/README.md) and [earlier migrations](../../release/migrations) for every crossed release. Package presence, a newer version, or successful chart rendering does not establish upgrade compatibility.
