@@ -97,7 +97,7 @@ monitorOpensearchReporting:
       name: ""
       key: dashboard.ndjson
   provisioning:
-    image: ghcr.io/neurwerk/k8s-stack-tooling:0.18.3@sha256:fa30429bb143f0176867741dcf55eae422d69157b5f033e9d007745dd3639d79
+    image: ghcr.io/neurwerk/k8s-stack-tooling:0.26.0@sha256:22e0d1f9667c48ad40b2fb4658337444ecb1c36039556433f207a219888cbaea
     activeDeadlineSeconds: 600
     backoffLimit: 3
     resources:

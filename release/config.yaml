@@ -132,8 +132,8 @@ packages:
     - charts/keycloak/addon-oidc
     prerequisites:
     - name: k8s-stack-tooling
-      version: 0.24.1
-      source: ghcr.io/neurwerk/k8s-stack-tooling:0.24.1@sha256:f56845f03c7f35d4acaf01f20bdf5af320a13474ab1fcddc089519fd03626cf7
+      version: 0.26.0
+      source: ghcr.io/neurwerk/k8s-stack-tooling:0.26.0@sha256:22e0d1f9667c48ad40b2fb4658337444ecb1c36039556433f207a219888cbaea
     - name: openbao-stack-setup
       version: 0.8.23
       source: https://redirect.github.com/neurwerk/k8s_stack_tooling/commit/fda47bcaebf4ec55c046b3063cf8689d0f6f145c
