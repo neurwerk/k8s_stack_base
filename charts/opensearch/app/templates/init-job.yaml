@@ -34,33 +34,7 @@ spec:
         - name: init
           image: {{ (.Values.k8sTools).image | quote }}
           command:
-            - /bin/bash
-            - -c
-            - |
-              set -euo pipefail
-
-              # Wait for OpenSearch HTTPS to be ready with authenticated admin access.
-              # 30 attempts × 5s = 150s max. Success = authenticated HTTP 2xx.
-              # Retry on connection errors, 401 (security not initialized), 503 (not ready).
-              python3 -c "
-              import os, sys, time, requests
-              url = os.environ['OPENSEARCH_INTERNAL_URL'].rstrip('/') + '/_cluster/health'
-              auth = (os.environ['OPENSEARCH_ADMIN_USER'], os.environ['OPENSEARCH_ADMIN_PASSWORD'])
-              for i in range(1, 31):
-                  try:
-                      resp = requests.get(url, auth=auth, timeout=10, verify='/certs/ca.crt')
-                      if 200 <= resp.status_code < 300:
-                          print(f'OpenSearch ready (HTTP {resp.status_code})')
-                          break
-                      print(f'  Attempt {i}/30: HTTP {resp.status_code}, retrying...')
-                  except Exception:
-                      print(f'  Attempt {i}/30: transport_error, retrying...')
-                  if i == 30:
-                      print('ERROR: OpenSearch not ready after 30 attempts')
-                      sys.exit(1)
-                  time.sleep(5)
-              "
-              exec upsert-opensearch-user
+{{- include "monitor-opensearch.provision" (dict "files" .Files "operation" "user") | nindent 12 }}
           env:
             - name: OPENSEARCH_INTERNAL_URL
               value: "https://opensearch-v3-master.{{ .Release.Namespace }}.svc.cluster.local:9200"
