@@ -2,5 +2,5 @@ apiVersion: v2
 name: infra-postgres-backup
 description: On-demand whole-server PostgreSQL physical backups
 type: application
-version: 2.0.0
+version: 2.0.1
 appVersion: "1"
