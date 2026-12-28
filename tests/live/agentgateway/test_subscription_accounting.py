@@ -48,11 +48,19 @@ class SubscriptionAccountingTest(unittest.TestCase):
         program = environment.program(environment.compile(expression), functions={
             "_!=_": lambda left, right: celtypes.BoolType((left is not right) if left is None or right is None else left != right),
         })
-        for source, dispatched, expected in [("override", "codex", "subscription"),
-                                              ("override", "openai", "unknown"),
-                                              ("global", "codex", "unknown")]:
+        for source, dispatched, effective, expected in [
+            ("override", "codex", "override", "subscription"),
+            ("override", "openai", "override", "unknown"),
+            ("global", "codex", "override", "unknown"),
+            ("override", "codex", "global", "unknown"),
+            ("override", "codex", None, "unknown"),
+            ("global", "local", "none", "self_hosted"),
+        ]:
+            target = {"dispatch_binding_id": dispatched}
+            if effective:
+                target["target_credential_mode"] = effective
             context = {"metadata": {"neurwerk_admission": {"provider_credential_source": source}},
-                       "extproc": {"neurwerk.request_context": {"dispatch_binding_id": dispatched}}}
+                       "extproc": {"neurwerk.request_context": target}}
             self.assertEqual(program.evaluate({key: json_to_cel(value) for key, value in context.items()}), expected)
         for context in [{"metadata": {}, "extproc": None},
                         {"metadata": {"neurwerk_admission": {"provider_credential_source": "override"}}, "extproc": None}]:

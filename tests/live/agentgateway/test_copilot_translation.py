@@ -18,18 +18,34 @@ HERE = Path(__file__).parent
 GATEWAY = "copilot-forward-proxy"
 NAMESPACE = "infra-agentgateway"
 PROCESSOR_NS = "monitor-agentgateway-extproc"
+LOGIN = "login.example.org"
+
+
+def enable_challenge(values):
+    values["aiGateway"]["proxy"]["challenge"] = True
+    values["aiGateway"]["copilotProxy"]["requestLogLevel"] = "debug"
+    values["aiGateway"]["publicPassthrough"] = {"enabled": True, "reviewedHosts": [LOGIN]}
+    values["infraAgentgatewayWrapper"] = {"forwardProxy": {
+        "image": "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.32.0@sha256:" + "a" * 64}}
 
 
 def fixture_manifests(directory, rendered=None):
     if rendered is None:
-        rendered = render("agentgateway", value_files=(LINT_VALUES, HERE / "controller/chat-values.yaml"))
-    kinds = {"HTTPRoute", "TCPRoute", "AgentgatewayPolicy", "AgentgatewayModel", "AgentgatewayBackend", "Gateway"}
+        values = yaml.safe_load((HERE / "controller/chat-values.yaml").read_text())
+        enable_challenge(values)
+        rendered = render("agentgateway", values, value_files=(LINT_VALUES,))
+    kinds = {"HTTPRoute", "TCPRoute", "TLSRoute", "AgentgatewayPolicy", "AgentgatewayModel", "AgentgatewayBackend", "Gateway"}
     objects = []
     for obj in documents(rendered):
         name = obj["metadata"]["name"]
         if obj["kind"] in kinds and (
-            "copilot" in name or name in {"infra-agentgateway-extauth-apikey-bridge-backend", "infra-agentgateway-extproc-backend"}
+            "copilot" in name or name in {"infra-agentgateway-extauth-apikey-bridge-backend",
+                                         "infra-agentgateway-extproc-backend", "forward-proxy-destination",
+                                         "public-passthrough", "public-passthrough-log"}
         ):
+            if obj["kind"] == "TLSRoute":
+                # The mock lacks API-server conversion to the version the controller watches.
+                obj["apiVersion"] = "gateway.networking.k8s.io/v1"
             objects.append(obj)
         if obj["kind"] == "ReferenceGrant" and name == "infra-agentgateway-extproc":
             objects.append(obj)
@@ -72,8 +88,12 @@ class ControllerTranslationTest(unittest.TestCase):
             self.assertEqual(route["parentRef"]["sectionName"], "api-githubcopilot-com")
             for kind, field, name, expected in (
                 ("HTTPRoute", "parents", "ai-copilot-chat-copilot", ("Accepted", "ResolvedRefs")),
+                ("TCPRoute", "parents", "copilot-connect", ("Accepted", "ResolvedRefs")),
                 ("AgentgatewayPolicy", "ancestors", "ai-copilot-chat-copilot-processing", ("Accepted", "Attached")),
                 ("AgentgatewayPolicy", "ancestors", "copilot-connect", ("Accepted", "Attached")),
+                ("AgentgatewayPolicy", "ancestors", "forward-proxy-destination", ("Accepted", "Attached")),
+                ("AgentgatewayPolicy", "ancestors", "public-passthrough-log", ("Accepted", "Attached")),
+                ("TLSRoute", "parents", "public-passthrough", ("Accepted", "ResolvedRefs")),
             ):
                 parents = statuses[kind, name][field]
                 self.assertTrue(parents, name)

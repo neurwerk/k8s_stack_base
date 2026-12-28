@@ -38,7 +38,13 @@
 {{- $reloadConfigMaps := list -}}
 {{- $bindings := "monitor-agentgateway-extproc-websocket" -}}
 {{- $websocket := .Values.monitorAgentgatewayExtproc.websocket.enabled -}}
-{{- if $websocket -}}
+{{- $capture := .Values.ingressDebug.requestCapture -}}
+{{- $clientRevision := .Values.monitorAgentgatewayExtproc.clientPolicyRevision -}}
+{{- $private := .Values.aiGateway.copilotProxy -}}
+{{- if and $private.enabled $private.inferenceHosts (not $clientRevision) -}}
+{{- fail "selected Copilot hosts require the gateway client policy projection" -}}
+{{- end -}}
+{{- if or $websocket $clientRevision -}}
 {{- $reloadConfigMaps = append $reloadConfigMaps $bindings -}}
 {{- end -}}
 {{- if and $imageInspection.enabled $imageInspection.caConfigMap -}}
@@ -67,6 +73,7 @@ metadata:
   name: monitor-agentgateway-extproc-deployment
   namespace: monitor-agentgateway-extproc
   annotations:
+    neurwerk.com/request-capture-protocol: "2"
     secret.reloader.stakater.com/reload: {{ $reloadSecrets }}
     {{- if $reloadConfigMaps }}
     configmap.reloader.stakater.com/reload: {{ join "," (uniq $reloadConfigMaps) | quote }}
@@ -87,11 +94,17 @@ spec:
         app.kubernetes.io/name: monitor-agentgateway-extproc
         app.kubernetes.io/instance: monitor-agentgateway-extproc
         app.kubernetes.io/part-of: monitor-agentgateway-extproc
+        {{- if $capture.enabled }}
+        capture-producer: {{ $capture.sessionId | quote }}
+        {{- end }}
         {{- if $gatewayDocling }}
         neurwerk.com/docling-transport: gateway
         {{- end }}
       annotations:
         checksum/config: {{ .Values.monitorAgentgatewayExtproc.engine.url | sha256sum }}
+        {{- if $clientRevision }}
+        neurwerk.com/ai-gateway-config: {{ $clientRevision | quote }}
+        {{- end }}
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: {{ add .Values.monitorAgentgatewayExtproc.shutdownGraceSeconds 30 }}
@@ -116,6 +129,14 @@ spec:
               name: http
               protocol: TCP
           env:
+            {{- if $clientRevision }}
+            - name: EXTPROC_CLIENT_POLICY_REVISION
+              valueFrom:
+                fieldRef: {fieldPath: "metadata.annotations['neurwerk.com/ai-gateway-config']"}
+            - name: EXTPROC_CLIENT_PROFILES
+              valueFrom:
+                configMapKeyRef: {name: {{ $bindings }}, key: clients.json}
+            {{- end }}
             - name: EXTPROC_WEBSOCKET__ENABLED
               value: {{ $websocket | quote }}
             {{- if $websocket }}
@@ -134,9 +155,14 @@ spec:
             - name: EXTPROC_WEBSOCKET__MAX_LIFETIME_SECONDS
               value: {{ .Values.monitorAgentgatewayExtproc.websocket.maxLifetimeSeconds | quote }}
             {{- end }}
-            {{- if .Values.ingressDebug.requestCapture.enabled }}
-            - name: EXTPROC_REQUEST_CAPTURE_EXPIRES
-              value: {{ mustToDate "2006-01-02T15:04:05Z07:00" .Values.ingressDebug.requestCapture.expiresAt | unixEpoch | quote }}
+            {{- if $capture.enabled }}
+            # The legacy variable alone enables unscoped capture in older processors.
+            - name: EXTPROC_REQUEST_CAPTURE_V2_EXPIRES
+              value: {{ mustToDate "2006-01-02T15:04:05Z07:00" $capture.expiresAt | unixEpoch | quote }}
+            - name: EXTPROC_REQUEST_CAPTURE_ID
+              value: {{ $capture.sessionId | quote }}
+            - name: EXTPROC_REQUEST_CAPTURE_POD
+              valueFrom: {fieldRef: {fieldPath: metadata.uid}}
             {{- end }}
             {{- with .Values.monitorAgentgatewayExtproc.compatibility.controls }}
             - name: EXTPROC_COMPATIBILITY__CONTROLS
@@ -274,9 +300,12 @@ spec:
               mountPath: /etc/neurwerk/websocket
               readOnly: true
             {{- end }}
-            {{- if .Values.ingressDebug.requestCapture.enabled }}
+            {{- if $capture.enabled }}
             - name: request-capture-tls
               mountPath: /var/run/request-capture/tls
+              readOnly: true
+            - name: request-capture-scope
+              mountPath: /var/run/request-capture/scope
               readOnly: true
             {{- end }}
             - name: engine-tls
@@ -323,10 +352,12 @@ spec:
             items:
               - {key: bindings.json, path: bindings.json}
         {{- end }}
-        {{- if .Values.ingressDebug.requestCapture.enabled }}
+        {{- if $capture.enabled }}
         - name: request-capture-tls
           secret:
-            secretName: request-capture-processor-tls
+            secretName: request-capture-processor-tls-{{ $capture.sessionId }}
+        - name: request-capture-scope
+          secret: {secretName: request-capture-{{ $capture.sessionId }}}
         {{- end }}
         - name: engine-tls
           secret:

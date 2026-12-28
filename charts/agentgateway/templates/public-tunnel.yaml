@@ -25,7 +25,17 @@ spec:
     accessLog:
       filter: "true"
       attributes:
-        remove: [src.addr, src.identity, endpoint, error, reason, trace.id, span.id]
+        remove: {{ include "infra-agentgateway.proxyRemovals" "passthrough" }}
         add:
           - {name: public_tunnel, expression: "true"}
+          {{- if .Values.aiGateway.proxy.challenge }}
+          {{/* Fluent Bit groups by tls.sni. On failure the sniffed name can be arbitrary;
+               attribute the attempt only to the reviewed CONNECT destination. */}}
+          - name: tls.sni
+            expression: >-
+              default(json(source.connectHeaders["x-neurwerk-tunnel"]).with(t,
+                size(source.connectHeaders.raw()["x-neurwerk-tunnel"]) == 1 &&
+                t.mode == "passthrough" && t.revision == {{ include "infra-agentgateway.aiRevision" . | toJson }} &&
+                t.host in {{ .Values.aiGateway.publicPassthrough.reviewedHosts | toJson }} ? t.host : null), null)
+          {{- end }}
 {{- end }}

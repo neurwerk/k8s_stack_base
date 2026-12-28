@@ -36,7 +36,7 @@
 {{- $origin := printf "https://%s" .Values.infraAgentgatewayWrapper.hostname }}
 {{- $endpoints := dict }}{{- $destinationKeys := dict }}{{- $entryIds := dict }}
 {{- $projected := list }}
-{{- if .Values.aiGateway.copilotProxy.enabled }}
+{{- if (include "infra-agentgateway.copilotProfile" . | fromJson).inspectionHosts }}
 {{- $id := "copilot-forward-proxy" }}
 {{- $route := dict "id" $id "url" (printf "http://%s:3128" .Values.aiGateway.copilotProxy.hostname) "entry_mode" "forward_proxy" "caller_auth_modes" (list "proxy_basic") "identity_header" "Proxy-Authorization" "provider_credential_source" "override" }}
 {{- $_ := set $endpoints $id $route }}
@@ -63,7 +63,9 @@
 {{- end }}
 {{- if $binding.inspect }}
 {{- $id := "forward-proxy" }}
-{{- $route := dict "id" $id "url" (printf "https://%s:%d" $.Values.aiGateway.proxy.hostname (int $.Values.aiGateway.proxy.publicPort)) "entry_mode" "forward_proxy" "caller_auth_modes" (list "proxy_basic") "identity_header" "Proxy-Authorization" "provider_credential_source" "override" }}
+{{- $url := printf "https://%s:%d" $.Values.aiGateway.proxy.hostname (int $.Values.aiGateway.proxy.publicPort) }}
+{{- if not $.Values.aiGateway.proxy.enabled }}{{ $url = printf "http://%s:3128" $.Values.aiGateway.copilotProxy.hostname }}{{ end }}
+{{- $route := dict "id" $id "url" $url "entry_mode" "forward_proxy" "caller_auth_modes" (list "proxy_basic") "identity_header" "Proxy-Authorization" "provider_credential_source" "override" }}
 {{- $routes = append $routes $route }}{{- $_ := set $endpoints $id $route }}
 {{- end }}
 {{- range $model := $binding.models }}
@@ -75,8 +77,9 @@
 {{- end }}
 {{- $profileIds := $model.profiles | default $binding.profiles }}
 {{- if or $binding.discovery $binding.aggregateChat }}{{ $profileIds = append $profileIds "openai-model-discovery-v1" }}{{ end }}
+{{/* Keep the configured route when its global key is missing. Only effective modes permit use. */}}
 {{- $modelEndpoints := list }}
-{{- range $route := $routes }}{{ if has $route.provider_credential_source $model.credentialSources }}{{ $modelEndpoints = append $modelEndpoints $route.id }}{{ end }}{{ end }}
+{{- range $route := $routes }}{{ if has $route.provider_credential_source $model.configuredCredentialSources }}{{ $modelEndpoints = append $modelEndpoints $route.id }}{{ end }}{{ end }}
 {{- $destination := dict "id" $model.name "kind" "model" "display_name" $model.displayName "endpoint_ids" $modelEndpoints "profile_ids" $profileIds "required_permissions" (get $binding.modelBindings $model.name).required_permissions "credential_modes" $modes "provider_id" $binding.providerId }}
 {{- $destinations = append $destinations $destination }}{{- $_ := set $destinationKeys (printf "model:%s" $model.name) true }}
 {{- if $binding.aggregateChat }}

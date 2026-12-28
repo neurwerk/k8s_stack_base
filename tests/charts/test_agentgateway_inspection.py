@@ -910,8 +910,14 @@ class InspectedGatewayTests(unittest.TestCase):
         db = params["frontendPolicies"]["accessLog"]["database"]
         self.assertEqual(db["llm"], "metadata")
         tracing = params["config"]["tracing"]["fields"]["add"]
+        stdout = params["frontendPolicies"]["accessLog"]["add"]
+        accounting = {"agentgateway.user", "agentgateway.group", "neurwerk.credential_id", "neurwerk.credential_kind"}
+        self.assertEqual(db["add"].keys() - tracing.keys(), accounting)
+        self.assertTrue(accounting.isdisjoint(stdout))
+        self.assertEqual(db["add"]["agentgateway.user"], params["config"]["standardAttributes"]["user"])
         for field, value in db["add"].items():
-            self.assertEqual(tracing[field], value)
+            if field not in accounting:
+                self.assertEqual(tracing[field], value)
             self.assertNotIn("permissions", value)
             if field in {"neurwerk.stripped_credential_headers", "neurwerk.ignored_proxy_credential_headers", "neurwerk.credential_strip_reason"}:
                 self.assertIn(".filter(h,", value)

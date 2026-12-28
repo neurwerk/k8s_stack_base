@@ -20,7 +20,7 @@ metadata:
   namespace: infra-agentgateway
   {{- if and .Values.aiGateway.enabled .Values.aiGateway.proxy.enabled (not .Values.aiGateway.copilotProxy.enabled) }}
   annotations:
-    agentgateway.dev/internal-ports: "443"
+    agentgateway.dev/internal-ports: {{ ternary "443,3129" "443" .Values.aiGateway.proxy.challenge | quote }}
   {{- end }}
   labels:
     app.kubernetes.io/name: gateway
@@ -69,12 +69,18 @@ spec:
     - name: forward-proxy
       port: {{ .Values.aiGateway.proxy.port }}
       hostname: {{ .Values.aiGateway.proxy.hostname | quote }}
-      protocol: HTTPS
+      protocol: {{ ternary "TLS" "HTTPS" .Values.aiGateway.proxy.challenge }}
       tls:
         mode: Terminate
         certificateRefs:
           - {kind: Secret, name: {{ .Values.aiGateway.proxy.tlsSecretName | quote }}}
       allowedRoutes:
         namespaces: {from: Same}
+        {{- if .Values.aiGateway.proxy.challenge }}
+        kinds: [{group: gateway.networking.k8s.io, kind: TCPRoute}]
+        {{- end }}
+    {{- if .Values.aiGateway.proxy.challenge }}
+    {{- include "infra-agentgateway.tunnelListener" . | nindent 4 }}
+    {{- end }}
     {{- include "infra-agentgateway.providerInspectionListeners" . | nindent 4 }}
     {{- end }}

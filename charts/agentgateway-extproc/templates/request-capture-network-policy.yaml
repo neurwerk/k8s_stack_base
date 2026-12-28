@@ -3,10 +3,12 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: request-capture-send, namespace: {{ .Release.Namespace }}}
 spec:
-  podSelector: {matchLabels: {app.kubernetes.io/name: monitor-agentgateway-extproc}}
+  podSelector: {matchLabels: {app.kubernetes.io/name: monitor-agentgateway-extproc, capture-producer: {{ .Values.ingressDebug.requestCapture.sessionId | quote }}}}
   policyTypes: [Egress]
   egress:
-    - to: [{podSelector: {matchLabels: {app.kubernetes.io/name: request-capture}}}]
+    - to:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: request-capture, capture-id: {{ .Values.ingressDebug.requestCapture.sessionId | quote }}}
       ports: [{port: 8443, protocol: TCP}]
 ---
 apiVersion: networking.k8s.io/v1
@@ -22,7 +24,9 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
       ports: [{port: 8443, protocol: TCP}]
     {{- end }}
-    - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: monitor-agentgateway-extproc}}}]
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/name: monitor-agentgateway-extproc, capture-producer: {{ .Values.ingressDebug.requestCapture.sessionId | quote }}}
       ports: [{port: 8443, protocol: TCP}]
   egress:
     - to:

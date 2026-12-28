@@ -1,3 +1,7 @@
+{{- define "infra-agentgateway.identityAttribute" -}}
+has(metadata.neurwerk_identity) && has(metadata.neurwerk_identity.{{ . }}) ? metadata.neurwerk_identity.{{ . }} : has(metadata.neurwerk_admission) && has(metadata.neurwerk_admission.{{ . }}) ? metadata.neurwerk_admission.{{ . }} : null
+{{- end -}}
+
 {{- define "infra-agentgateway.aiTelemetry" -}}
 {{- $fields := dict -}}
 {{- $ignored := `has(metadata.neurwerk_identity.stripped_credential_headers) ? metadata.neurwerk_identity.stripped_credential_headers : ["authorization", "authorization-neurwerk", "proxy-authorization", "x-neurwerk-authorization", "x-neurwerk-credential-mode", "x-api-key", "x-goog-api-key", "api-key"].filter(h, h in request.headers && (h in ["x-neurwerk-authorization", "x-neurwerk-credential-mode"] || size(request.headers.raw()[h]) != 1 || request.headers[h].contains(",")))` -}}
@@ -6,11 +10,11 @@
 {{- $_ := set $fields "neurwerk.ignored_proxy_credential_headers" $proxyIgnored -}}
 {{- $_ := set $fields "neurwerk.credential_mode" `has(metadata.neurwerk_identity.provider_credential_source) ? metadata.neurwerk_identity.provider_credential_source : null` -}}
 {{- $_ := set $fields "neurwerk.credential_strip_reason" (printf `size(%s) + size(%s) > 0 ? "warning: ignored credential headers" : null` $ignored $proxyIgnored) -}}
-{{- range $field := list "request_id" "entry_mode" "destination_kind" "provider_id" "binding_id" "protocol_profile" "operation_id" "provider_credential_source" "policy_revision" "credential_id" "credential_kind" -}}
+{{- range $field := list "destination_kind" "provider_id" "binding_id" "protocol_profile" "operation_id" "provider_credential_source" -}}
 {{- $_ := set $fields (printf "neurwerk.%s" $field) (printf "has(metadata.neurwerk_admission) && has(metadata.neurwerk_admission.%s) ? metadata.neurwerk_admission.%s : null" $field $field) -}}
 {{- end -}}
-{{- range $field := list "request_id" "entry_mode" "policy_revision" "credential_id" "credential_kind" "app_id" -}}
-{{- $_ := set $fields (printf "neurwerk.%s" $field) (printf "has(metadata.neurwerk_identity) && has(metadata.neurwerk_identity.%s) ? metadata.neurwerk_identity.%s : has(metadata.neurwerk_admission) && has(metadata.neurwerk_admission.%s) ? metadata.neurwerk_admission.%s : null" $field $field $field $field) -}}
+{{- range $field := list "request_id" "entry_mode" "policy_revision" "app_id" -}}
+{{- $_ := set $fields (printf "neurwerk.%s" $field) (include "infra-agentgateway.identityAttribute" $field) -}}
 {{- end -}}
 {{- $_ := set $fields "neurwerk.matched_route" `has(proxy.route.name) ? proxy.route.name : null` -}}
 {{- $_ := set $fields "neurwerk.transport" `has(metadata.neurwerk_admission) && has(metadata.neurwerk_transport) && metadata.neurwerk_transport in ["http", "sse"] ? metadata.neurwerk_transport : null` -}}
@@ -26,7 +30,7 @@
 {{- if .Values.aiGateway.enabled -}}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray -}}
 {{/* Copilot routes are validated as subscription-only. Codex requires explicit coverage. */}}
-{{- if or $binding.copilot (eq ($binding.billingMode | default "") "included") -}}
+{{- if $binding.subscriptionBilling -}}
 {{- $includedBindings = append $includedBindings $binding.id -}}
 {{- else if $binding.local -}}
 {{- $localBindings = append $localBindings $binding.id -}}
@@ -39,7 +43,7 @@
 {{- end -}}
 {{- if $includedBindings -}}
 {{- $existing := get $fields "neurwerk.billing_classification" -}}
-{{- $_ := set $fields "neurwerk.billing_classification" (printf `has(metadata.neurwerk_admission) && metadata.neurwerk_admission.provider_credential_source == "override" && extproc != null && "neurwerk.request_context" in extproc && has(extproc["neurwerk.request_context"].dispatch_binding_id) && extproc["neurwerk.request_context"].dispatch_binding_id in %s ? "subscription" : (%s)` ($includedBindings | toJson) $existing) -}}
+{{- $_ := set $fields "neurwerk.billing_classification" (printf `has(metadata.neurwerk_admission) && metadata.neurwerk_admission.provider_credential_source == "override" && extproc != null && "neurwerk.request_context" in extproc && has(extproc["neurwerk.request_context"].target_credential_mode) && extproc["neurwerk.request_context"].target_credential_mode == "override" && has(extproc["neurwerk.request_context"].dispatch_binding_id) && extproc["neurwerk.request_context"].dispatch_binding_id in %s ? "subscription" : (%s)` ($includedBindings | toJson) $existing) -}}
 {{- end -}}
 {{/* A selected target is not proof of an outbound attempt. Missing timing is unknown,
 including immediate extProc rejections. HTTP 200 does not prove final stream success. */}}
@@ -58,9 +62,14 @@ Historical/legacy requests keep absent flags. */}}
 
 {{- define "infra-agentgateway.modelUsageDatabase" -}}
 llm: metadata
-{{- if .Values.aiGateway.enabled }}
+{{- if .root.Values.aiGateway.enabled }}
 add:
-  {{- include "infra-agentgateway.aiTelemetry" . | nindent 2 }}
+  {{- include "infra-agentgateway.aiTelemetry" .root | nindent 2 }}
+  {{/* The database inherits stdout removals. Restore attribution only for accounting. */}}
+  agentgateway.user: {{ .user | quote }}
+  agentgateway.group: 'coalesce(apiKey.group, jwt.groups[0], null)'
+  neurwerk.credential_id: {{ include "infra-agentgateway.identityAttribute" "credential_id" | quote }}
+  neurwerk.credential_kind: {{ include "infra-agentgateway.identityAttribute" "credential_kind" | quote }}
 {{- end }}
 {{- end -}}
 

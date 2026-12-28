@@ -350,7 +350,7 @@ spec:
     charts:
     - path: charts/agentgateway
       name: infra-agentgateway
-      version: 6.2.0
+      version: 6.3.0
       appVersion: 1.8.0
       dependencyLock:
         digest: sha256:c35986aa5884b9c3dfe4e059cd3efa9b0bf26d2580adb4779ab449502a3f1aed
@@ -370,8 +370,8 @@ spec:
       appVersion: 0.12.0
     - path: charts/agentgateway-extproc
       name: agentgateway-extproc
-      version: 2.7.5
-      appVersion: 0.31.2
+      version: 2.8.0
+      appVersion: 0.32.0
     - path: charts/cert-manager/approval-policy
       name: infra-cert-manager-approval-policy
       version: 1.2.13
@@ -502,7 +502,7 @@ spec:
           sha256: 5ee4dc1695ec4784544a5d667530ad86bc89743031ec4e900652cb94bbd788aa
     - path: charts/langfuse
       name: monitor-langfuse
-      version: 2.0.54
+      version: 2.0.55
       appVersion: 4.28.1
       dependencyLock:
         digest: sha256:68156b8f74aa153f2e33eb76f6ac11e9277c1a8fe8073c3f37da8834a97292cc
@@ -601,15 +601,15 @@ spec:
       appVersion: v1.20.3
     - path: charts/studio/api
       name: studio-api
-      version: 2.10.0
-      appVersion: 0.37.0
+      version: 2.11.0
+      appVersion: 0.38.0
     - path: charts/studio/shared
       name: studio-shared
       version: 1.0.0
     - path: charts/studio/web
       name: studio
-      version: 1.7.0
-      appVersion: 0.37.0
+      version: 1.8.0
+      appVersion: 0.38.0
     - path: charts/tailscale/access
       name: tailscale-access
       version: 0.1.1
@@ -958,11 +958,12 @@ spec:
       eligibility: included
       origins:
       - charts/kube-prometheus-stack/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.31.2@sha256:354cc1d424a79f34dae65f22ea5f95aa903bbcb3ac64eff42245331069da2a3e
+    - reference: ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.32.0@sha256:035cce5362ae9efcc579dbf60573fe4f8bf4e35c4c93bceb827cb1531f03e1e4
       pinned: true
       eligibility: included
       origins:
       - charts/agentgateway-extproc/values.yaml
+      - charts/agentgateway/values.yaml
       - charts/langfuse/values.yaml
     - reference: ghcr.io/neurwerk/k8s-stack-keycloak-api-key-bridge:0.13.0@sha256:97b478177f1b45bdfdd4dab3029f71e795a3fac190c5a43469593ed9dc2eb0b7
       pinned: true
@@ -985,17 +986,17 @@ spec:
       origins:
       - charts/pii-engine-model-sync/values.yaml
       - charts/pii-engine/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.37.0@sha256:2b6971b582b5dc42e0ec4e5ae7c5983b47570cbeb25373a0c43ff10c33585183
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-api:0.38.0@sha256:d91ab339f5875817ddda9833f12dbac9f80f9fcc4ebbea34fece9596c2d864b1
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.37.0@sha256:2b8fac237db9fdd3313b333df9d8266b82539ab510213df8a735389fc9763ba5
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-collector:0.38.0@sha256:11175aeee6ddcec4ba612f5bc4f71b9b738a680083cb04635ed26700ea18ffbd
       pinned: true
       eligibility: included
       origins:
       - charts/studio/api/values.yaml
-    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.37.0@sha256:0872828bf3cf70a8e8d093aeee309a0b1ee6700b6e5ebdb722a598b277e40be9
+    - reference: ghcr.io/neurwerk/k8s-stack-studio-web:0.38.0@sha256:a7e40ab37f6b13ccb823e45f8db12fbc58b6c1b18c08ac6dbf9d654911fd2978
       pinned: true
       eligibility: included
       origins:
@@ -1014,7 +1015,6 @@ spec:
       pinned: true
       eligibility: included
       origins:
-      - charts/agentgateway-extproc/values.yaml
       - charts/keycloak/oidc/agentgateway/values.yaml
       - charts/keycloak/oidc/keycloak-api-key-bridge/values.yaml
       - charts/keycloak/oidc/studio/values.yaml
@@ -1025,6 +1025,11 @@ spec:
       - charts/opensearch/app/values.yaml
       - charts/opensearch/dashboards/values.yaml
       - charts/postgres/backup/values.yaml
+    - reference: ghcr.io/neurwerk/k8s-stack-tooling:0.27.0@sha256:82055b7fed5810f577537b7e460ba1807623f2a1f3bf3e515811cd7a6d5697a8
+      pinned: true
+      eligibility: included
+      origins:
+      - charts/agentgateway-extproc/values.yaml
     - reference: ghcr.io/stakater/reloader:v1.4.21
       pinned: true
       eligibility: included

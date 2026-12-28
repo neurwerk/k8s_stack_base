@@ -276,16 +276,19 @@ class CopilotProxyTest(unittest.TestCase):
                                                 **versions}
                                     self.assertCountEqual([k for k, _ in headers], expected.keys())
                                     self.assertTrue(dict(headers) == expected, "unexpected upstream header value")
-                        for name in ("Editor-Version", "Editor-Plugin-Version", "X-GitHub-Api-Version",
-                                     "Copilot-Integration-Id", "X-Unknown-Context"):
+                        for name, status in [("Editor-Version", 200), ("Copilot-Integration-Id", 200),
+                                             ("Editor-Plugin-Version", 403), ("X-GitHub-Api-Version", 403),
+                                             ("X-Unknown-Context", 403)]:
                             calls.clear()
                             conn = http.client.HTTPSConnection("127.0.0.1", ingress, context=tls, timeout=3,
                                                                source_address=("127.0.0.2", 0))
                             conn.set_tunnel(hostname, headers={"Proxy-Authorization": "Basic dGVzdDp0ZXN0"})
                             try:
-                                conn.request("GET", "/models", headers={name: "header-marker", "Authorization": "Bearer denied-marker"})
-                                self.assertEqual(conn.getresponse().status, 403, name)
-                                self.assertFalse(calls)
+                                conn.request("GET", "/models", headers={name: "header-marker", "Authorization": "Bearer test"})
+                                self.assertEqual(conn.getresponse().status, status, name)
+                                self.assertEqual(len(calls), int(status == 200))
+                                if calls:
+                                    self.assertNotIn(name.lower(), dict(calls[0][1]))
                             finally:
                                 conn.close()
                         for source, proxy_key, body in [("127.0.0.3", True, None), ("127.0.0.2", False, None),

@@ -1,5 +1,6 @@
 {{- $cfg := .Values.ingressDebug.requestCapture -}}
 {{- if $cfg.enabled -}}
+{{- if ne (int .Values.monitorAgentgatewayExtproc.replicas) 2 }}{{ fail "requestCapture requires both processor replicas" }}{{ end -}}
 {{- $epoch := mustToDate "2006-01-02T15:04:05Z07:00" $cfg.expiresAt | unixEpoch -}}
 apiVersion: v1
 kind: ServiceAccount
@@ -10,17 +11,20 @@ apiVersion: v1
 kind: Service
 metadata: {name: request-capture, namespace: {{ .Release.Namespace }}}
 spec:
-  selector: {app.kubernetes.io/name: request-capture, capture-session: {{ $epoch | quote }}}
+  selector: {app.kubernetes.io/name: request-capture, capture-id: {{ $cfg.sessionId | quote }}}
   ports: [{name: https, port: 8443, targetPort: 8443}]
 ---
 apiVersion: batch/v1
 kind: Job
-metadata: {name: request-capture-{{ $epoch }}, namespace: {{ .Release.Namespace }}}
+metadata:
+  name: request-capture-{{ $cfg.sessionId }}
+  namespace: {{ .Release.Namespace }}
+  labels: {capture-id: {{ $cfg.sessionId | quote }}}
 spec:
   backoffLimit: 0
   template:
     metadata:
-      labels: {app.kubernetes.io/name: request-capture, capture-session: {{ $epoch | quote }}}
+      labels: {app.kubernetes.io/name: request-capture, capture-session: {{ $epoch | quote }}, capture-id: {{ $cfg.sessionId | quote }}}
     spec:
       restartPolicy: Never
       automountServiceAccountToken: false
@@ -73,6 +77,7 @@ spec:
               rm /login/token
               export BAO_TOKEN
               request-capture-receive --listen 0.0.0.0 --expires-at "$EXPIRES" \
+                --session-id {{ $cfg.sessionId | quote }} --scope /scope/scope.json \
                 --cert /tls/tls.crt --key /tls/tls.key --producer-ca /tls/ca.crt \
                 --stop-file /capture/stop --output /capture/session.sealed
               unset BAO_TOKEN
@@ -87,6 +92,7 @@ spec:
           volumeMounts:
             - {name: bao-ca, mountPath: /bao, readOnly: true}
             - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: scope, mountPath: /scope, readOnly: true}
             - {name: login, mountPath: /login}
             - {name: capture, mountPath: /capture}
           securityContext:
@@ -102,7 +108,9 @@ spec:
             sources:
               - serviceAccountToken: {audience: openbao, expirationSeconds: 600, path: jwt}
         - {name: bao-ca, configMap: {name: infra-openbao-ca-bundle}}
-        - {name: tls, secret: {secretName: request-capture-receiver-tls}}
+        - {name: tls, secret: {secretName: request-capture-receiver-tls-{{ $cfg.sessionId }}}}
+        - name: scope
+          secret: {secretName: request-capture-{{ $cfg.sessionId }}}
         - {name: login, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
         - {name: capture, emptyDir: {medium: Memory, sizeLimit: 70Mi}}
 {{- end }}

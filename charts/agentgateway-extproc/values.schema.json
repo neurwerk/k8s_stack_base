@@ -20,13 +20,14 @@
           "properties": {
             "enabled": {"type": "boolean"},
             "expiresAt": {"type": "string"},
+            "sessionId": {"type": "string", "pattern": "^$|^[0-9a-f]{32}$"},
             "connectDiscovery": {"type": "boolean"},
             "connectClusterUID": {"type": "string"}
           },
           "if": {"properties": {"enabled": {"const": true}}},
           "then": {
-            "required": ["expiresAt"],
-            "properties": {"expiresAt": {"format": "date-time"}}
+            "required": ["expiresAt", "sessionId"],
+            "properties": {"expiresAt": {"format": "date-time"}, "sessionId": {"minLength": 32}}
           }
         }
       }
@@ -46,6 +47,7 @@
             }
           }
         },
+        "clientPolicyRevision": {"type": "string", "pattern": "^$|^[0-9a-f]{64}$"},
         "websocket": {
           "type": "object",
           "additionalProperties": false,
