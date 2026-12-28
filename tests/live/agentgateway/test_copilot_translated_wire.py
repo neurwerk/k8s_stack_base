@@ -263,9 +263,10 @@ def check_discovery(tls, reads, identity):
         response.read()
         return response.status
 
-    for hints, discard, field in [(vs, session, "principal_id"), (code, ("vscode-sessionid", "discard"), "credential_id")]:
+    vs_ids = [session, ("x-client-machine-id", "discard"), ("editor-device-id", "discard")]
+    for hints, discard, field in [(vs, vs_ids, "principal_id"), (code, [("vscode-sessionid", "discard")], "credential_id")]:
         with challenged_connection(tls, BUSINESS) as conn:
-            assert get(conn, hints, discard, ("traceparent", "discard")) == 200
+            assert get(conn, hints, *discard, ("traceparent", "discard")) == 200
             assert reads == [discovery_read(**hints)]
             reads.clear()
             original = identity[field]
