@@ -1,46 +1,68 @@
 {{- if .Values.ingressDebug.requestCapture.enabled }}
+{{- $id := .Values.ingressDebug.requestCapture.sessionId }}
 apiVersion: cert-manager.io/v1
 kind: Issuer
-metadata: {name: request-capture-bootstrap, namespace: {{ .Release.Namespace }}}
+metadata:
+  name: request-capture-bootstrap
+  namespace: {{ .Release.Namespace }}
+  labels: {capture-id: {{ $id | quote }}}
 spec:
   selfSigned: {}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
-metadata: {name: request-capture-ca, namespace: {{ .Release.Namespace }}}
+metadata:
+  name: request-capture-ca-{{ $id }}
+  namespace: {{ .Release.Namespace }}
+  labels: {capture-id: {{ $id | quote }}}
 spec:
   isCA: true
   duration: 2160h
   commonName: request-capture-ca
-  secretName: request-capture-ca
+  secretName: request-capture-ca-{{ $id }}
+  secretTemplate:
+    labels: {capture-id: {{ $id | quote }}}
   privateKey: {algorithm: ECDSA, size: 256}
   usages: [cert sign, crl sign]
   issuerRef: {name: request-capture-bootstrap, kind: Issuer}
 ---
 apiVersion: cert-manager.io/v1
 kind: Issuer
-metadata: {name: request-capture, namespace: {{ .Release.Namespace }}}
+metadata:
+  name: request-capture
+  namespace: {{ .Release.Namespace }}
+  labels: {capture-id: {{ $id | quote }}}
 spec:
-  ca: {secretName: request-capture-ca}
+  ca: {secretName: request-capture-ca-{{ $id }}}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
-metadata: {name: request-capture-processor, namespace: {{ .Release.Namespace }}}
+metadata:
+  name: request-capture-processor-{{ $id }}
+  namespace: {{ .Release.Namespace }}
+  labels: {capture-id: {{ $id | quote }}}
 spec:
   commonName: request-capture-processor
   duration: 2160h
-  secretName: request-capture-processor-tls
+  secretName: request-capture-processor-tls-{{ $id }}
+  secretTemplate:
+    labels: {capture-id: {{ $id | quote }}}
   privateKey: {algorithm: ECDSA, size: 256}
   usages: [client auth]
   issuerRef: {name: request-capture, kind: Issuer}
 ---
 apiVersion: cert-manager.io/v1
 kind: Certificate
-metadata: {name: request-capture-receiver, namespace: {{ .Release.Namespace }}}
+metadata:
+  name: request-capture-receiver-{{ $id }}
+  namespace: {{ .Release.Namespace }}
+  labels: {capture-id: {{ $id | quote }}}
 spec:
   dnsNames: [request-capture.{{ .Release.Namespace }}.svc]
   duration: 2160h
-  secretName: request-capture-receiver-tls
+  secretName: request-capture-receiver-tls-{{ $id }}
+  secretTemplate:
+    labels: {capture-id: {{ $id | quote }}}
   privateKey: {algorithm: ECDSA, size: 256}
   usages: [server auth]
   issuerRef: {name: request-capture, kind: Issuer}

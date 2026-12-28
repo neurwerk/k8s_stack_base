@@ -11,6 +11,14 @@ infraAgentgatewayWrapper:
   # Client-approved in-cluster callers of the API listener (NetworkPolicy peers).
   addonIngressPeers: []
 
+  forwardProxy:
+    # image pins the processor release containing the loopback CONNECT handler.
+    image: "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.32.0@sha256:035cce5362ae9efcc579dbf60573fe4f8bf4e35c4c93bceb827cb1531f03e1e4"
+    # resources bound the handler independently of the gateway.
+    resources:
+      requests: {cpu: 25m, memory: 64Mi}
+      limits: {cpu: 500m, memory: 256Mi}
+
   alerts:
     # Application failures use the existing Alertmanager email recipient.
     enabled: true
@@ -34,11 +42,7 @@ infraAgentgatewayWrapper:
     randomSampling: true
     fields:
       add:
-        # Langfuse user attribution uses exactly one verified Keycloak principal:
-        # the JWT subject for OIDC traffic, or trusted extAuth metadata for API keys.
-        # Never derive this value from caller-supplied identity headers.
-        langfuse.user.id: 'has(jwt.sub) ? jwt.sub : (has(extauthz.principal_id) ? extauthz.principal_id : "")'
-
+        # A gateway serving challenged proxy traffic uses only chart-defined trace fields.
         # The template scopes detected agent sessions to the verified principal,
         # falling back to the trusted request ID when no session is available.
         # The template supplies model input/output, including tools, under the
@@ -50,9 +54,6 @@ infraAgentgatewayWrapper:
         langfuse.observation.metadata.requested_model: 'has(metadata.agentgateway_user_model) ? metadata.agentgateway_user_model : ""'
 
         # MCP content is gated by the per-server tracing policy.
-        langfuse.observation.metadata.mcp.operation: 'has(mcp.methodName) ? mcp.methodName : ""'
-        langfuse.observation.metadata.mcp.server: 'has(mcp.tool.target) ? mcp.tool.target : ""'
-        langfuse.observation.metadata.mcp.tool: 'has(mcp.tool.name) ? mcp.tool.name : ""'
         langfuse.observation.metadata.mcp.session_id: 'has(mcp.sessionId) ? mcp.sessionId : ""'
         langfuse.observation.input: 'has(mcp.tool.arguments) ? flattenRecursive(mcp.tool.arguments) : ""'
         langfuse.observation.output: 'has(mcp.tool.result) ? flattenRecursive(mcp.tool.result) : ""'
@@ -97,6 +98,7 @@ aiGateway:
   publicPassthrough:
     enabled: false
     warnOnUnknownHosts: true
+    # With proxy.challenge, only these exact hosts can use passthrough.
     reviewedHosts: []
     blockedHosts: []
     # Include installation-owned public address ranges that must never be dialed.
@@ -113,7 +115,10 @@ aiGateway:
     nodeName: ""
     hostIP: ""
     allowedSourceCIDRs: []
-    # Select exact native model-service hosts; the GitHub token service is fixed.
+    # Requires proxy.challenge and api.github.com in publicPassthrough.reviewedHosts.
+    # Tunnel sign-in instead of inspecting the token-only routes.
+    githubApiPassthrough: false
+    # Only these exact native model-service hosts receive inference listeners.
     inferenceHosts: []
   selfHosted:
     # Opt in after compatible catalog readers and native credential delivery are ready.
@@ -143,6 +148,8 @@ aiGateway:
       runtimeSecretRef: {name: agentgateway-docling-runtime, key: api-key}
   proxy:
     enabled: false
+    # challenge validates a personal key before inspected CONNECT on every enabled proxy entry.
+    challenge: false
     hostname: ""
     # Private listener/Service port, separate from the advertised edge port.
     port: 8443

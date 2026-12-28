@@ -31,7 +31,7 @@ spec:
   backend:
     http:
       version: HTTP2
-      requestTimeout: {{ if .Values.docling.enabled }}{{ printf "%ds" (add .Values.docling.syncWaitSeconds 615 30) | quote }}{{ else }}{{ .Values.guardrails.llmPolicyEngine.extProcTimeout | quote }}{{ end }}
+      requestTimeout: {{ include "infra-agentgateway.inspectionTimeout" . | quote }}
 ---
 apiVersion: gateway.networking.k8s.io/v1beta1
 kind: ReferenceGrant

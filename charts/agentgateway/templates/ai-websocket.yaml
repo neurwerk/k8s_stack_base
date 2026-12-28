@@ -74,20 +74,26 @@ spec:
 {{- range $binding.models }}{{ $_ := set $credentials .name .credentialSources }}{{ end }}
 {{- $profile := (first $binding.wsEntries).operation.profile }}
 {{- $controls := list "openai-beta" }}
+{{- $clientMetadata := list }}
+{{- $discard := list "originator" "version" "session_id" "x-codex-turn-state" "x-codex-turn-metadata" }}
 {{- if eq $profile "openai-codex-responses-v1" }}
 {{- $controls = append $controls "chatgpt-account-id" }}
 {{- else if $binding.copilot }}
-{{- $controls = list "editor-version" "editor-plugin-version" "copilot-integration-id" "x-github-api-version" "openai-intent" "x-initiator" "openai-beta" }}
+{{- $provider := include "infra-agentgateway.copilotProfile" $ | fromJson }}
+{{/* extProc validates discard-only client hints against the same profile as HTTP. */}}
+{{- $controls = $provider.websocketControls }}
+{{- $clientMetadata = $provider.clientRemovals }}
+{{- $discard = concat $discard $provider.discardHeaders }}
+{{- if gt (len $discard) 16 }}{{ fail "Copilot WebSocket header removal exceeds 16 names" }}{{ end }}
 {{- end }}
 {{- $handshake := concat $controls (list "host" "connection" "upgrade" "sec-websocket-version" "sec-websocket-key" "authorization") }}
 {{- $strip := list "x-request-id" "forwarded" "x-forwarded-host" "x-forwarded-for" "x-forwarded-port" "x-forwarded-proto" "x-forwarded-server" "x-real-ip" "accept" "accept-encoding" "user-agent" "origin" "sec-websocket-extensions" "content-length" }}
-{{- $discard := list "originator" "version" "session_id" "x-codex-turn-state" "x-codex-turn-metadata" }}
 {{- range $entry := $binding.wsEntries }}
 {{- $_ := set $paths (printf "%s:%s" $entry.mode $entry.source) $entry.path }}
 {{- $_ := set $sources $entry.source true }}
 {{- $proxy := eq $entry.mode "forward_proxy" }}
 {{- $name := printf "ws-in-%s-%s%s" $binding.id $entry.name $suffix }}
-{{- $context := dict "root" $ "binding" $binding "entry" $entry "operation" $entry.operation "websocket" true "allowed" (concat $handshake $strip $discard) }}
+{{- $context := dict "root" $ "binding" $binding "entry" $entry "operation" $entry.operation "websocket" true "allowed" (concat $handshake $strip $discard $clientMetadata) }}
 {{- $auth := include "infra-agentgateway.websocketAuthorization" $context }}
 {{- if gt (len $auth) 16384 }}{{ fail "websocket route exceeds native authorization limit" }}{{ end }}
 ---
@@ -142,7 +148,7 @@ spec:
 {{- $policy := dict "provider_id" $binding.providerId "protocol_profile" $profile "paths" $paths
     "destination_policy" (include "infra-agentgateway.destinationPolicy" $binding | fromJson)
     "model_bindings" $binding.modelBindings "reroute_targets" $binding.rerouteTargets
-    "credential_sources" $credentials "subscription" (or ($binding.copilot | default false) (eq $binding.billingMode "included"))
+    "credential_sources" $credentials "subscription" $binding.subscriptionBilling
     "upstream_authority" (ternary $binding.host nil ($binding.copilot | default false)) }}
 {{- $key := $binding.id }}
 {{- if $binding.copilot }}{{ $key = printf "%s:%s" $key $binding.host }}{{ end }}
@@ -195,7 +201,7 @@ spec:
             {{- if eq $source "global" }}
             !("authorization" in request.headers) &&
             {{- else if $binding.copilot }}
-            {{ include "infra-agentgateway.copilotCredential" $binding.host }} &&
+            {{ include "infra-agentgateway.copilotCredential" (dict "root" $ "host" $binding.host) }} &&
             {{- else }}
             {{ include "infra-agentgateway.validProvider" "authorization" }} &&
             {{- end }}
@@ -226,8 +232,15 @@ spec:
 {{- end }}
 {{- end }}
 {{- $config := dict "policy_revision" $revision "bindings" $policies | mustToJson }}
-{{- $values := dict "monitorAgentgatewayExtproc" (dict "websocket" (dict "enabled" (not (empty $policies)))) | toYaml }}
-{{- if gt (add (len $config) (len $values)) 1048576 }}{{ fail "websocket binding configuration exceeds 1 MiB" }}{{ end }}
+{{- $provider := include "infra-agentgateway.copilotProfile" . | fromJson }}
+{{- $profiles := "" }}
+{{- if $provider.inspectionHosts }}
+{{- $profiles = dict "policyRevision" $revision "providerId" "github-copilot" "clients" $provider.clients "apiVersionPattern" $provider.discovery.apiVersionPattern | mustToJson }}
+{{- end }}
+{{- $processor := dict "websocket" (dict "enabled" (not (empty $policies))) }}
+{{- if $profiles }}{{ $_ := set $processor "clientPolicyRevision" $revision }}{{ end }}
+{{- $values := dict "monitorAgentgatewayExtproc" $processor | toYaml }}
+{{- if or (gt (len $profiles) 16384) (gt (add (len $profiles) (len $config) (len $values)) 1048576) }}{{ fail "oversized client profiles or websocket binding configuration" }}{{ end }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -241,3 +254,7 @@ data:
     {{- $values | nindent 4 }}
   bindings.json: |-
     {{ $config }}
+  {{- if $profiles }}
+  clients.json: |-
+    {{ $profiles }}
+  {{- end }}

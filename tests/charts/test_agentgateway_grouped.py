@@ -21,6 +21,9 @@ from test_agentgateway_inspection import (
 )
 
 
+CHALLENGE_IMAGE = "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.32.0@sha256:" + "a" * 64
+
+
 def capacity_values(count, inspected=0):
     values = binding_values()
     values["self-hosted-api-providers"] = []
@@ -45,6 +48,233 @@ def catalog(result):
 
 class GroupedGatewayTests(unittest.TestCase):
     evaluate = inspection.ApprovedOidcTests.evaluate
+
+    def test_challenged_proxy_without_copilot_and_reserved_ports(self):
+        values = capacity_values(1, inspected=1)
+        proxy = values["aiGateway"]["proxy"]
+        values["infraAgentgatewayWrapper"] = {"forwardProxy": {"image": CHALLENGE_IMAGE}}
+        legacy = render("agentgateway", values)
+        self.assertNotIn("forward-proxy-policy", legacy.stdout)
+        self.assertNotIn('source.connectHeaders["x-neurwerk-tunnel"]', legacy.stdout)
+        proxy["challenge"] = True
+        result = render("agentgateway", values)
+        data = resource(result, "ConfigMap", "forward-proxy-policy")["data"]
+        policy = json.loads(data["destinations.json"])
+        backend = resource(result, "AgentgatewayPolicy", "infra-agentgateway-extproc-backend")
+        timeout = backend["spec"]["backend"]["http"]["requestTimeout"]
+        self.assertGreater(policy["idleSeconds"], int(timeout.removesuffix("s")))
+        self.assertEqual(policy["revision"], catalog(result)["policy_revision"])
+        self.assertEqual(policy["inspect"], ["provider-0.example.test"])
+        self.assertFalse(policy["passthrough"])
+        params = resource(result, "AgentgatewayParameters", "infra-agentgateway-parameters")["spec"]
+        raw = params["rawConfig"]
+        for fields in (raw["frontendPolicies"]["accessLog"], raw["config"]["tracing"]["fields"]):
+            self.assertTrue({"http.path", "url.path", "url.query", "url.full"} <= set(fields["remove"]))
+            self.assertFalse(set(fields["remove"]) & fields["add"].keys())
+        self.assertNotIn("clients.json", resource(result, "ConfigMap", "monitor-agentgateway-extproc-websocket")["data"])
+        self.assertFalse(catalog(result)["external-subscription-providers"])
+        self.assertFalse(any("copilot" in obj["metadata"]["name"] for obj in documents(result)
+                             if obj["kind"] in {"Gateway", "AgentgatewayPolicy", "HTTPRoute"}))
+        for port in (3129, 3130):
+            proxy["port"] = port
+            self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
+        proxy.update(enabled=False, port=8443)
+        self.assertIn("requires an enabled proxy listener", render("agentgateway", values, check=False).stderr)
+
+    def test_proxy_accounting_identity_is_not_diagnostic_output(self):
+        values = capacity_values(1, inspected=1)
+        custom = {
+            "fixture.session": 'request.headers["x-session-id"]',
+            "fixture.reference": "extauthz.credential_id",
+            "langfuse.user.id": 'request.headers["x-user-id"]',
+        }
+        values["infraAgentgatewayWrapper"] = {
+            "forwardProxy": {"image": CHALLENGE_IMAGE},
+            "tracing": {"fields": {"add": custom, "remove": ["fixture.remove"]}},
+        }
+        legacy = resource(render("agentgateway", values), "AgentgatewayParameters")["spec"]["rawConfig"]
+        self.assertEqual(legacy["config"]["tracing"]["fields"]["add"]["fixture.session"], custom["fixture.session"])
+        values["aiGateway"]["proxy"]["challenge"] = True
+        fixture = yaml.safe_load((ROOT / "tests/live/agentgateway/controller/chat-values.yaml").read_text())
+        for mixed in (False, True):
+            if mixed:
+                values["aiGateway"]["copilotProxy"] = fixture["aiGateway"]["copilotProxy"]
+                values["external-subscription-providers"] = fixture["external-subscription-providers"]
+                values["authKeycloak"]["agentgatewayClientRoles"] += fixture["authKeycloak"]["agentgatewayClientRoles"][1:]
+            result = render("agentgateway", values)
+            name = "copilot-forward-proxy" if mixed else "infra-agentgateway-parameters"
+            raw = resource(result, "AgentgatewayParameters", name)["spec"]["rawConfig"]
+            access = raw["frontendPolicies"]["accessLog"]
+            trace = raw["frontendPolicies"]["tracing"] if mixed else raw["config"]["tracing"]["fields"]
+            if not mixed:
+                self.assertIn("fixture.remove", trace["remove"])
+                self.assertEqual(access["add"]["studio_mcp"], legacy["frontendPolicies"]["accessLog"]["add"]["studio_mcp"])
+                self.assertEqual(trace["add"]["langfuse.user.id"], raw["config"]["standardAttributes"]["user"])
+                for field in ("operation", "server", "tool"):
+                    self.assertIn(f"langfuse.observation.metadata.mcp.{field}", trace["add"])
+                self.assertNotIn("langfuse.observation.metadata.mcp.session_id", trace["add"])
+            for fields, additions in [(access, access["add"]), (trace, trace["attributes" if mixed else "add"])]:
+                self.assertTrue({"agentgateway.user", "agentgateway.session", "gen_ai.response.id"} <= set(fields["remove"]))
+                self.assertFalse({"neurwerk.credential_id", "neurwerk.credential_kind",
+                                  "fixture.session", "fixture.reference"} & additions.keys())
+                self.assertIn("neurwerk.request_id", additions)
+            database = access["database"]["add"]
+            env = Environment()
+            key = env.program(env.compile(database["neurwerk.credential_id"]))
+            metadata = {"neurwerk_admission": {"credential_id": "admitted"}}
+            self.assertEqual(key.evaluate({"metadata": json_to_cel(metadata)}), "admitted")
+            metadata["neurwerk_identity"] = {"credential_id": "authenticated"}
+            self.assertEqual(key.evaluate({"metadata": json_to_cel(metadata)}), "authenticated")
+
+    def test_client_catalog_revision_and_exact_sign_in_ownership(self):
+        values = yaml.safe_load((ROOT / "tests/live/agentgateway/controller/chat-values.yaml").read_text())
+        gateway = values["aiGateway"]
+        initial = render("agentgateway", values)
+        profile = "monitor-agentgateway-extproc-websocket"
+        data = resource(initial, "ConfigMap", profile)["data"]
+        revision = catalog(initial)["policy_revision"]
+        self.assertEqual(json.loads(data["clients.json"])["policyRevision"], revision)
+        self.assertEqual(json.loads(data["bindings.json"]), {"policy_revision": revision, "bindings": {}})
+        missing = render("agentgateway-extproc", {"aiGateway": gateway}, check=False)
+        self.assertIn("require the gateway client policy projection", missing.stderr)
+        projected = render("agentgateway-extproc", yaml.safe_load(data["values.yaml"]))
+        template = resource(projected, "Deployment")["spec"]["template"]
+        self.assertEqual(template["metadata"]["annotations"]["neurwerk.com/ai-gateway-config"], revision)
+        client_env, = [e for e in template["spec"]["containers"][0]["env"] if e["name"] == "EXTPROC_CLIENT_PROFILES"]
+        self.assertEqual(client_env["valueFrom"]["configMapKeyRef"], {"name": profile, "key": "clients.json"})
+        self.assertIn("copilot-read-api-github-com", initial.stdout)
+        gateway["publicPassthrough"] = {"enabled": True, "reviewedHosts": ["github.com"]}
+        legacy = render("agentgateway", values)
+        self.assertEqual(resource(legacy, "AgentgatewayBackend", "copilot-connect")["spec"]["static"]["port"], 3129)
+        gateway["publicPassthrough"]["reviewedHosts"] = ["api.github.com"]
+        self.assertIn("reserved or blocked", render("agentgateway", values, check=False).stderr)
+        gateway["copilotProxy"]["githubApiPassthrough"] = True
+        self.assertIn("requires proxy.challenge", render("agentgateway", values, check=False).stderr)
+        gateway["proxy"]["challenge"] = True
+        values["infraAgentgatewayWrapper"] = {"forwardProxy": {"image": CHALLENGE_IMAGE}}
+        passed = render("agentgateway", values)
+        backend = resource(passed, "AgentgatewayBackend", "copilot-connect")
+        self.assertEqual(backend["spec"]["static"], {"host": "127.0.0.1", "port": 3130})
+        policy = json.loads(resource(passed, "ConfigMap", "forward-proxy-policy")["data"]["destinations.json"])
+        self.assertEqual(policy["inspect"], ["api.githubcopilot.com"])
+        self.assertEqual(policy["passthrough"], ["api.github.com"])
+        guard = resource(passed, "AgentgatewayPolicy", "forward-proxy-destination")["spec"]
+        self.assertEqual(guard["targetRefs"][0]["port"], 443)
+        self.assertEqual(guard["frontend"]["networkAuthorization"]["action"], "Require")
+        self.assertNotIn("copilot-read-api-github-com", passed.stdout)
+        self.assertNotIn("ai-admission-copilot-api-github-com", passed.stdout)
+        listeners = resource(passed, "Gateway", "copilot-forward-proxy")["spec"]["listeners"]
+        self.assertNotIn("api.github.com", [listener.get("hostname") for listener in listeners])
+        log = resource(passed, "AgentgatewayPolicy", "public-passthrough-log")["spec"]["frontend"]["accessLog"]
+        removed = set(log["attributes"]["remove"])
+        self.assertTrue({"agentgateway.user", "agentgateway.session", "connection.id", "request.id",
+                         "src.addr", "endpoint", "error", "reason"} <= removed)
+        self.assertNotIn("tls.sni", removed)
+        self.assertIn({"name": "public_tunnel", "expression": "true"}, log["attributes"]["add"])
+        self.assertNotEqual(catalog(passed)["policy_revision"], revision)
+        gateway["publicPassthrough"]["reviewedHosts"].append("api.githubcopilot.com")
+        self.assertIn("reserved or blocked", render("agentgateway", values, check=False).stderr)
+
+    def test_catalog_rejects_conflicting_provider_and_client_data(self):
+        values = yaml.safe_load((ROOT / "tests/live/agentgateway/controller/chat-values.yaml").read_text())
+        values["aiGateway"]["proxy"]["challenge"] = True
+        values["infraAgentgatewayWrapper"] = {"forwardProxy": {"image": CHALLENGE_IMAGE}}
+
+        def revision(result):
+            expected = catalog(result)["policy_revision"]
+            destinations = resource(result, "ConfigMap", "forward-proxy-policy")["data"]
+            clients = resource(result, "ConfigMap", "monitor-agentgateway-extproc-websocket")["data"]
+            self.assertEqual(json.loads(destinations["destinations.json"])["revision"], expected)
+            self.assertEqual(json.loads(clients["clients.json"])["policyRevision"], expected)
+            gateway = resource(result, "AgentgatewayParameters", "copilot-forward-proxy")["spec"]["deployment"]
+            processor = resource(render("agentgateway-extproc", yaml.safe_load(clients["values.yaml"])), "Deployment")
+            for deployment in (gateway, processor):
+                template = deployment["spec"]["template"]
+                self.assertEqual(template["metadata"]["annotations"]["neurwerk.com/ai-gateway-config"], expected)
+            return expected
+
+        with tempfile.TemporaryDirectory() as temp:
+            chart = Path(temp) / "agentgateway"
+            shutil.copytree(ROOT / "charts/agentgateway", chart)
+            client = chart / "catalog/clients/visual-studio.yaml"
+            provider = chart / "catalog/providers/github-copilot.yaml"
+            original = yaml.safe_load(client.read_text())
+            rule = yaml.safe_load(provider.read_text())
+            for path, patch in [
+                (client, {"credentials": ["override"]}),
+                (client, {"integrationIds": ["vscode-chat"]}),
+                (client, {"discardHeaders": ["x-api-key"]}),
+                (client, {"editorVersionPattern": "^" + "a" * 255 + "$"}),
+                (client, {"pluginVersionPattern": "^[$"}),
+                (provider, {"clients": "visual-studio"}),
+                (provider, {"signInHost": rule["subscriptionHosts"][0]}),
+                (provider, {"discovery": rule["discovery"] | {"modelPaths": ["/responses"]}}),
+            ]:
+                with self.subTest(patch=patch):
+                    saved = path.read_text()
+                    path.write_text(yaml.safe_dump(yaml.safe_load(saved) | patch))
+                    self.assertNotEqual(render(chart, values, check=False).returncode, 0)
+                    path.write_text(saved)
+            before = revision(render(chart, values))
+            original["integrationIds"].append("another-vs-id")
+            client.write_text(yaml.safe_dump(original))
+            self.assertNotEqual(revision(render(chart, values)), before)
+
+        gateway = values["aiGateway"]
+        private = gateway["copilotProxy"]
+        private["allowedSourceCIDRs"].append("100.64.0.10/32")
+        more_sources = revision(render("agentgateway", values))
+        self.assertNotEqual(more_sources, before)
+        private["allowedSourceCIDRs"].reverse()
+        self.assertEqual(revision(render("agentgateway", values)), more_sources)
+        private["traefikIngress"] = True
+        ingress = revision(render("agentgateway", values))
+        self.assertNotEqual(ingress, more_sources)
+        gateway["publicPassthrough"] = {"enabled": True, "reviewedHosts": ["login.example.org"]}
+        approved = revision(render("agentgateway", values))
+        gateway["publicPassthrough"]["blockedCIDRs"] = ["203.0.113.8/32"]
+        self.assertNotEqual(revision(render("agentgateway", values)), approved)
+
+    def test_scoped_capture_requires_both_replicas_and_one_session_secret(self):
+        project = "agentgateway-extproc"
+        self.assertNotIn("request-capture-scope", render(project).stdout)
+        session = {"enabled": True, "expiresAt": "2027-01-02T03:04:05Z"}
+        values = {"ingressDebug": {"requestCapture": session}, "docling": {"enabled": False}}
+        self.assertNotEqual(render(project, values, check=False).returncode, 0)
+        identifier = "c" * 32
+        session.update(sessionId=identifier, connectDiscovery=True, connectClusterUID="approved")
+        result = render(project, values)
+        processor = resource(result, "Deployment")["spec"]
+        receiver = resource(result, "Job")["spec"]
+        env = {e["name"] for e in processor["template"]["spec"]["containers"][0]["env"]}
+        self.assertNotIn("EXTPROC_REQUEST_CAPTURE_EXPIRES", env)
+        self.assertIn("EXTPROC_REQUEST_CAPTURE_V2_EXPIRES", env)
+        hpa = resource(result, "HorizontalPodAutoscaler")["spec"]
+        self.assertEqual((hpa["minReplicas"], hpa["maxReplicas"]), (2, 2))
+        certs = [o for o in documents(result) if o["kind"] == "Certificate"
+                 and o["metadata"]["name"].startswith("request-capture-")]
+        self.assertEqual(len(certs), 4)
+        secrets = set()
+        for cert in certs:
+            self.assertEqual(cert["metadata"]["labels"]["capture-id"], identifier)
+            self.assertEqual(cert["spec"]["secretTemplate"]["labels"]["capture-id"], identifier)
+            self.assertTrue(cert["spec"]["secretName"].endswith("-" + identifier))
+            secrets.add(cert["spec"]["secretName"])
+        delivery = resource(result, "ExternalSecret", "request-capture-connect-tls")["spec"]
+        self.assertEqual(delivery["target"]["template"]["metadata"]["labels"]["capture-id"], identifier)
+        self.assertEqual({e["remoteRef"]["key"] for e in delivery["data"]},
+                         {"request-capture-connect-tls-" + identifier})
+        for spec in (processor, receiver):
+            pod = spec["template"]["spec"]
+            self.assertTrue(any(v.get("secret", {}).get("secretName") in secrets for v in pod["volumes"]))
+            volume, = [v for v in pod["volumes"] if v.get("secret", {}).get("secretName") ==
+                       "request-capture-" + session["sessionId"]]
+            mount, = [m for m in pod["containers"][0]["volumeMounts"] if m["name"] == volume["name"]]
+            self.assertTrue(mount["readOnly"])
+        self.assertEqual(processor["template"]["metadata"]["labels"]["capture-producer"], session["sessionId"])
+        self.assertEqual(receiver["template"]["metadata"]["labels"]["capture-id"], session["sessionId"])
+        values["monitorAgentgatewayExtproc"] = {"replicas": 1}
+        self.assertNotEqual(render(project, values, check=False).returncode, 0)
 
     def test_effective_websocket_routes_enable_extproc_without_provider_values(self):
         values = binding_values()
@@ -419,6 +649,10 @@ class GroupedGatewayTests(unittest.TestCase):
                                "dispatch_destination_id": model, "dispatch_binding_id": "openai"}}}
                 self.assertEqual(any(CredentialModeTests.value(target["when"], context) for target in targets),
                                  source == allowed)
+        binding["routes"]["api"]["enabled"] = False
+        invalid = render("agentgateway", values, check=False)
+        self.assertIn("inspected-only models require override", invalid.stderr)
+        binding["routes"]["api"]["enabled"] = True
         binding["models"][0]["credentialSources"] = ["none"]
         self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
 
@@ -622,6 +856,7 @@ class GroupedGatewayTests(unittest.TestCase):
         result = catalog(render("agentgateway", values))
         owner = next(owner for owner in result["external-api-providers"] if owner["id"] == "openai")
         self.assertEqual(owner["global_credential_status"], "missing")
+        self.assertEqual(owner["destinations"][0]["endpoint_ids"], ["api-openai"])
         self.assertEqual(owner["destinations"][0]["credential_modes"], [])
         values["external-api-providers"][0]["credentialSources"] = ["override"]
         values["external-api-providers"][0].pop("authSecret")

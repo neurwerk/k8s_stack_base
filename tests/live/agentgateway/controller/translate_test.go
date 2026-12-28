@@ -13,6 +13,7 @@ import (
 	"github.com/agentgateway/agentgateway/controller/pkg/syncer/krtxds"
 	discovery "github.com/envoyproxy/go-control-plane/envoy/service/discovery/v3"
 	"google.golang.org/grpc"
+	"istio.io/istio/pkg/kube"
 )
 
 func TestTranslate(t *testing.T) {
@@ -53,6 +54,8 @@ func TestTranslate(t *testing.T) {
 		}
 		ds := krtxds.NewDiscoveryServer(nil, syncer.NackPublisher, syncer.Registrations...)
 		ds.Start(ctx.Collections.KrtOpts.Stop)
+		kube.WaitForCacheSync("nativechat", ctx.Collections.KrtOpts.Stop, ds.IsServerReady)
+		ds.EnsureSynced()
 		service := grpc.NewServer()
 		discovery.RegisterAggregatedDiscoveryServiceServer(service, ds)
 		if err := os.WriteFile(ready, []byte(listener.Addr().String()), 0600); err != nil {

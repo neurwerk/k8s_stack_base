@@ -35,6 +35,8 @@
 # Flow:
 #   AgentGateway Gateway ──OTLP gRPC (4317)──► OTel Collector ──OTLP HTTP──► Langfuse
 # =============================================================================
+{{- $challenge := and .Values.aiGateway.proxy.challenge (not .Values.aiGateway.copilotProxy.enabled) }}
+{{- $user := `has(jwt.sub) ? jwt.sub : (has(extauthz.principal_id) ? extauthz.principal_id : "")` }}
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayParameters
 metadata:
@@ -67,6 +69,11 @@ spec:
           annotations:
             # sensitiveHeaders is startup-only; enabling v6 must restart the proxy.
             neurwerk.com/ai-gateway-config: {{ include "infra-agentgateway.aiRevision" . | quote }}
+        {{- if $challenge }}
+        spec:
+          containers:
+            {{- include "infra-agentgateway.forwardProxyContainer" . | nindent 12 }}
+        {{- end }}
     {{- end }}
   # AgentGateway otherwise generates a LoadBalancer Service. Keep its data plane
   # private so external traffic always enters through Traefik's HTTPS Gateway.
@@ -85,10 +92,17 @@ spec:
       {{- toYaml $modelCatalogSources | nindent 6 }}
   {{- end }}
   rawConfig:
+    {{- if $challenge }}
+    gateways:
+      tunnel: {port: 3129, bindAddress: "127.0.0.1", protocol: HTTP}
+    {{- end }}
     frontendPolicies:
       accessLog:
+        {{- if $challenge }}
+        remove: {{ include "infra-agentgateway.proxyRemovals" "log" }}
+        {{- end }}
         database:
-          {{- include "infra-agentgateway.modelUsageDatabase" . | nindent 10 }}
+          {{- include "infra-agentgateway.modelUsageDatabase" (dict "root" . "user" $user) | nindent 10 }}
         add:
           studio_mcp: >-
             {{- include "infra-agentgateway.mcpUsage" . | nindent 12 }}
@@ -102,19 +116,27 @@ spec:
     config:
       adminAddr: "0.0.0.0:15000"
       {{- if .Values.aiGateway.enabled }}
-      sensitiveHeaders: [authorization-neurwerk, x-neurwerk-authorization, x-neurwerk-credential-mode, x-api-key, x-goog-api-key, api-key, cookie, set-cookie, x-neurwerk-ws-context, x-neurwerk-ws-proof, x-neurwerk-ws-check]
+      sensitiveHeaders: {{ include "infra-agentgateway.sensitiveHeaders" . }}
       {{- end }}
       standardAttributes:
-        user: >-
-          has(jwt.sub)
-            ? jwt.sub
-            : (has(extauthz.principal_id) ? extauthz.principal_id : "")
+        user: {{ $user | quote }}
       logging:
         database:
           {{- include "infra-agentgateway.databaseLogging" 5 | nindent 10 }}
       {{- if .Values.infraAgentgatewayWrapper.tracing }}
     {{- $fields := deepCopy (.Values.infraAgentgatewayWrapper.tracing.fields | default dict) }}
-    {{- $add := get $fields "add" | default dict }}
+    {{- $add := dict "langfuse.user.id" $user
+        "langfuse.observation.metadata.mcp.operation" `has(mcp.methodName) ? mcp.methodName : ""`
+        "langfuse.observation.metadata.mcp.server" `has(mcp.tool.target) ? mcp.tool.target : ""`
+        "langfuse.observation.metadata.mcp.tool" `has(mcp.tool.name) ? mcp.tool.name : ""` }}
+    {{- if $challenge }}
+    {{/* Custom expressions can copy credentials or raw session IDs under arbitrary names. */}}
+    {{- $remove := include "infra-agentgateway.proxyRemovals" "trace" | fromJsonArray }}
+    {{- $_ := set $fields "remove" (concat ($fields.remove | default list) $remove | uniq) }}
+    {{- $_ := set $add "span.name" `has(proxy.route.name) ? proxy.route.name : "gateway"` }}
+    {{- else }}
+    {{- $add = mergeOverwrite $add (omit ($fields.add | default dict) "neurwerk.credential_id" "neurwerk.credential_kind") }}
+    {{- end }}
     {{- $traceEnabled := `extproc != null && "neurwerk.request_context" in extproc && has(extproc["neurwerk.request_context"].content_tracing_enabled) && extproc["neurwerk.request_context"].content_tracing_enabled` }}
     {{- $add = mergeOverwrite $add (include "infra-agentgateway.modelTraceAttributes" (dict "root" . "contentCondition" $traceEnabled) | fromYaml) }}
     {{- $_ := set $add "langfuse.observation.input" (printf `has(mcp.tool.arguments) && (%s) ? flattenRecursive(mcp.tool.arguments) : null` $traceEnabled) }}

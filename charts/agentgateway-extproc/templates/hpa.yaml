@@ -14,7 +14,7 @@ spec:
     kind: Deployment
     name: monitor-agentgateway-extproc-deployment
   minReplicas: {{ .Values.monitorAgentgatewayExtproc.replicas }}
-  maxReplicas: {{ mul .Values.monitorAgentgatewayExtproc.replicas 3 }}
+  maxReplicas: {{ ternary 2 (mul .Values.monitorAgentgatewayExtproc.replicas 3) .Values.ingressDebug.requestCapture.enabled }}
   metrics:
     - type: Resource
       resource:

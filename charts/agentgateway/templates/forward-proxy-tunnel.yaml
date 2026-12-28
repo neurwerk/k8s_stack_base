@@ -1,0 +1,77 @@
+{{- $cfg := .Values.aiGateway }}
+{{- $shared := $cfg.copilotProxy.enabled }}
+{{- if or $shared $cfg.proxy.challenge }}
+{{- $gateway := include "infra-agentgateway.inspectionGateway" . }}
+{{- $name := ternary "copilot-connect" "infra-agentgateway-forward-proxy" $shared }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: TCPRoute
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  parentRefs:
+    {{- if $shared }}
+    - {name: {{ $gateway }}, sectionName: ingress}
+    {{- end }}
+    {{- if $cfg.proxy.enabled }}
+    - {name: {{ $gateway }}, sectionName: forward-proxy}
+    {{- end }}
+  rules:
+    - backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: {{ $name }}}]
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayBackend
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  static: {host: "127.0.0.1", port: {{ ternary 3130 3129 $cfg.proxy.challenge }}}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: {{ $name }}, namespace: infra-agentgateway}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $gateway }}, port: 3129}]
+  frontend:
+    connect: {mode: Tunnel}
+{{- if $cfg.proxy.challenge }}
+{{- $destinations := include "infra-agentgateway.tunnelDestinations" . | fromJson }}
+{{- $revision := include "infra-agentgateway.aiRevision" . }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: forward-proxy-policy, namespace: infra-agentgateway}
+data:
+  destinations.json: |-
+    {{ set $destinations "revision" $revision | mustToJson }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: forward-proxy-destination, namespace: infra-agentgateway}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $gateway }}, port: 443}]
+  frontend:
+    # TCP passthrough exposes the sniffed SNI. Terminated TLS checks the exact
+    # SNI-selected listener and HTTP authority in the listener's admission policy.
+    networkAuthorization:
+      action: Require
+      policy:
+        matchExpressions:
+          - >-
+            cidr("127.0.0.1/32").containsIP(source.rawAddress) &&
+            size(source.connectHeaders.raw()["x-neurwerk-tunnel"]) == 1 &&
+            json(source.connectHeaders["x-neurwerk-tunnel"]).with(t,
+              t.revision == {{ $revision | toJson }} &&
+              (has(destination.hostname) ?
+                (t.mode == "passthrough" && t.host == destination.hostname &&
+                 t.host in {{ $destinations.passthrough | toJson }} && !("proxy-authorization" in source.connectHeaders))
+                : (t.mode == "inspect" && size(source.connectHeaders.raw()["proxy-authorization"]) == 1)))
+{{- if $cfg.proxy.enabled }}
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata: {name: forward-proxy-outer-tls, namespace: infra-agentgateway}
+spec:
+  targetRefs: [{group: gateway.networking.k8s.io, kind: Gateway, name: {{ $gateway }}, port: {{ $cfg.proxy.port }}}]
+  frontend:
+    tls:
+      alpnProtocols: ["http/1.1"]
+{{- end }}
+{{- end }}
+{{- end }}

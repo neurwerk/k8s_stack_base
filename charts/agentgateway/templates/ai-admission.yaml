@@ -16,7 +16,7 @@
 {{- end }}
 {{- end }}
 {{- if .Values.aiGateway.copilotProxy.enabled }}
-{{- range $host := prepend .Values.aiGateway.copilotProxy.inferenceHosts "api.github.com" }}
+{{- range $host := (include "infra-agentgateway.copilotProfile" . | fromJson).inspectionHosts }}
 {{- $listeners = append $listeners (dict "name" (printf "copilot-%s" (replace "." "-" $host)) "gateway" "copilot-forward-proxy" "section" (replace "." "-" $host) "mode" "forward_proxy" "host" $host "copilot" true "entries" (list (dict "source" "override" "identityHeader" "proxy-authorization" "credentialHeader" "authorization"))) }}
 {{- end }}
 {{- end }}
@@ -143,8 +143,18 @@ spec:
              {{- end }})
             {{- if $proxy }}
             && request.host in {{ list $listener.host (printf "%s:443" $listener.host) | toJson }}
+            {{- if $.Values.aiGateway.proxy.challenge }}
+            && size(source.connectHeaders.raw()["x-neurwerk-tunnel"]) == 1
+            && json(source.connectHeaders["x-neurwerk-tunnel"]).with(t,
+              t.revision == {{ $revision | toJson }} && t.mode == "inspect" && t.host == {{ $listener.host | toJson }} &&
+              t.principal_id == extauthz.principal_id && t.credential_id == extauthz.credential_id &&
+              t.credential_kind == "personal" && t.credential_kind == extauthz.credential_kind)
             {{- end }}
-            {{- if $listener.copilot }}
+            {{- end }}
+            {{- if $.Values.aiGateway.proxy.challenge }}
+            && !("x-neurwerk-tunnel" in request.headers)
+            {{- end }}
+            {{- if or $listener.copilot (and $proxy $.Values.aiGateway.proxy.challenge) }}
             && cidr("127.0.0.1/32").containsIP(source.rawAddress)
             && request.scheme == "https"
             && !has(jwt.sub) && !("proxy-authorization" in request.headers)
@@ -169,7 +179,7 @@ spec:
         {{- if not $proxy }}{{ $condition = printf "%s && !(%s)" $path $discovery }}{{ end }}
         {{- $valid := "false" }}
         {{- if eq $entry.source "override" }}{{ $valid = include "infra-agentgateway.validProvider" $entry.credentialHeader }}{{ end }}
-        {{- if $listener.copilot }}{{ $valid = include "infra-agentgateway.copilotCredential" $listener.host }}{{ end }}
+        {{- if $listener.copilot }}{{ $valid = include "infra-agentgateway.copilotCredential" (dict "root" $ "host" $listener.host) }}{{ end }}
         {{- $condition = printf "%s && %s(%s)" $condition (ternary "" "!" (eq $variant "provider")) $valid }}
         {{- if eq $variant "provider" }}{{ $preserve = $entry.credentialHeader }}{{ end }}
         {{- end }}
@@ -214,7 +224,7 @@ spec:
               set:
                 - name: x-request-id
                   value: 'metadata.neurwerk_identity.request_id'
-              remove: [authorization, authorization-neurwerk, proxy-authorization, x-neurwerk-authorization, x-api-key, x-goog-api-key, api-key, set-cookie, x-agentgateway-auth-context, x-neurwerk-credential-mode, x-neurwerk-ws-context, x-neurwerk-ws-check, x-neurwerk-ws-proof]
+              remove: [authorization, authorization-neurwerk, proxy-authorization, x-neurwerk-authorization, x-api-key, x-goog-api-key, api-key, set-cookie, x-agentgateway-auth-context, x-neurwerk-credential-mode, x-neurwerk-ws-context, x-neurwerk-ws-check, x-neurwerk-ws-proof, x-neurwerk-tunnel]
         {{- end }}
         {{- end }}
 ---

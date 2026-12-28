@@ -3,12 +3,17 @@
 {{- if not $cfg.connectClusterUID }}{{ fail "CONNECT discovery requires connectClusterUID in client values" }}{{- end }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
-metadata: {name: request-capture-connect, namespace: {{ .Release.Namespace }}}
+metadata:
+  name: request-capture-connect-{{ $cfg.sessionId }}
+  namespace: {{ .Release.Namespace }}
+  labels: {capture-id: {{ $cfg.sessionId | quote }}}
 spec:
   commonName: request-capture-connect
   duration: 1h
   renewBefore: 15m
-  secretName: request-capture-connect-tls
+  secretName: request-capture-connect-tls-{{ $cfg.sessionId }}
+  secretTemplate:
+    labels: {capture-id: {{ $cfg.sessionId | quote }}}
   privateKey: {algorithm: ECDSA, size: 256}
   usages: [client auth]
   issuerRef: {name: request-capture, kind: Issuer}
@@ -24,7 +29,7 @@ metadata: {name: request-capture-connect-delivery, namespace: {{ .Release.Namesp
 rules:
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [request-capture-connect-tls]
+    resourceNames: [request-capture-connect-tls-{{ $cfg.sessionId }}]
     verbs: [get]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -64,14 +69,23 @@ spec:
 ---
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
-metadata: {name: request-capture-connect-tls, namespace: kube-system}
+metadata:
+  name: request-capture-connect-tls
+  namespace: kube-system
+  labels: {capture-id: {{ $cfg.sessionId | quote }}}
 spec:
   refreshInterval: 10s
   secretStoreRef: {name: request-capture-connect, kind: SecretStore}
-  target: {name: request-capture-connect-tls, creationPolicy: Owner}
+  target:
+    name: request-capture-connect-tls
+    creationPolicy: Owner
+    template:
+      mergePolicy: Merge
+      metadata:
+        labels: {capture-id: {{ $cfg.sessionId | quote }}}
   data:
     {{- range $field := list "ca.crt" "tls.crt" "tls.key" }}
     - secretKey: {{ $field }}
-      remoteRef: {key: request-capture-connect-tls, property: {{ $field }}}
+      remoteRef: {key: request-capture-connect-tls-{{ $cfg.sessionId }}, property: {{ $field }}}
     {{- end }}
 {{- end }}

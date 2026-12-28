@@ -54,6 +54,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 
 {{- define "infra-agentgateway.buildAiBindings" -}}
 {{- $cfg := .Values.aiGateway -}}
+{{- $copilotProvider := include "infra-agentgateway.copilotProfile" . | fromJson -}}
 {{- $effective := list -}}
 {{- if ne $cfg.enabled true }}{{ fail "aiGateway.enabled must be true; the unbound gateway has been removed" }}{{ end -}}
 {{- if $cfg.enabled -}}
@@ -79,6 +80,13 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if gt (len $entries) 256 }}{{ fail "provider configuration supports at most 256 aggregate entries" }}{{ end -}}
 {{- if and $entries (not $.Values.guardrails.llmPolicyEngine.enabled) }}{{ fail "model bindings require guardrails.llmPolicyEngine.enabled" }}{{ end -}}
 {{- $ports := list (int $.Values.infraAgentgatewayWrapper.ports.service.http) 443 15000 15020 15021 -}}
+{{- if not (kindIs "bool" $cfg.proxy.challenge) }}{{ fail "aiGateway.proxy.challenge must be boolean" }}{{ end -}}
+{{- if $cfg.proxy.challenge -}}
+{{- if not (or $cfg.proxy.enabled $cfg.copilotProxy.enabled) }}{{ fail "proxy.challenge requires an enabled proxy listener" }}{{ end -}}
+{{- if or (has 3129 $ports) (has 3130 $ports) }}{{ fail "proxy.challenge requires free loopback ports 3129 and 3130" }}{{ end -}}
+{{- $ports = concat $ports (list 3129 3130) -}}
+{{- if and $cfg.publicPassthrough.enabled (empty $cfg.publicPassthrough.reviewedHosts) }}{{ fail "proxy.challenge requires an explicit reviewedHosts allowlist for public passthrough" }}{{ end -}}
+{{- end -}}
 {{- if and $cfg.copilotProxy.enabled $cfg.proxy.enabled (has (int $cfg.proxy.port) (list 3128 3129)) }}{{ fail "the HTTPS proxy backend port conflicts with a shared proxy listener" }}{{ end -}}
 {{- range $port := list $cfg.apiPort $cfg.proxy.port -}}
 {{- if or (not (regexMatch `^[1-9][0-9]*$` (toJson $port))) (gt (int $port) 65535) (has (int $port) $ports) }}{{ fail "aiGateway ports must be distinct, nonreserved TCP ports" }}{{ end -}}
@@ -142,6 +150,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if not (and $copilot $cfg.copilotProxy.enabled (eq $binding.provider "Copilot") (eq $binding.providerId "github-copilot") (not $binding.api) (not $binding.inspect) (not $binding.authSecret)) }}{{ fail "Copilot requires its inspected route on the shared proxy and caller credentials" }}{{ end -}}
 {{- $_ := set $binding "copilot" true -}}
 {{- end -}}
+{{- $_ := set $binding "subscriptionBilling" (or $copilot (eq ($binding.billingMode | default "") "included")) -}}
 {{- if hasKey $routes.api "path" }}{{ $_ := set $binding "apiPath" $routes.api.path }}{{ end -}}
 {{- $_ := set $binding "local" (eq (toJson $binding.credentialSources) `["none"]`) -}}
 {{- if not (hasKey $binding "normalizeStreamCreated") }}{{ $_ := set $binding "normalizeStreamCreated" false }}{{ end -}}
@@ -176,8 +185,10 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- $_ := set $upstreams $upstreamIdentity true -}}
 {{- if $binding.inspect -}}
 {{- if and $cfg.publicPassthrough.enabled (has $host $cfg.publicPassthrough.blockedHosts) }}{{ fail "blockedHosts conflicts with an inspected provider" }}{{ end -}}
-{{- if and $cfg.copilotProxy.enabled (has $host (prepend $cfg.copilotProxy.inferenceHosts "api.github.com")) }}{{ fail "two inspection listeners cannot own the same host" }}{{ end -}}
-{{- if not $cfg.proxy.enabled }}{{ fail "inspection bindings require aiGateway.proxy.enabled" }}{{ end -}}
+{{- if and $cfg.copilotProxy.enabled (or (has $host $copilotProvider.inspectionHosts) (eq $host $copilotProvider.signInHost)) }}{{ fail "two inspection listeners cannot own the same host" }}{{ end -}}
+{{- if not (or $cfg.proxy.enabled (and $cfg.proxy.challenge $cfg.copilotProxy.enabled)) }}{{ fail "inspection bindings require aiGateway.proxy.enabled or a challenged private listener" }}{{ end -}}
+{{- if and $cfg.proxy.challenge (or (not (has "override" $sources)) (has $host (list $cfg.proxy.hostname $cfg.copilotProxy.hostname $.Values.infraAgentgatewayWrapper.hostname))) }}{{ fail "proxy.challenge requires an independent inspected host with caller credentials" }}{{ end -}}
+{{- if and $cfg.proxy.challenge (or (gt (len $host) 253) (not (regexMatch `^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$` $host))) }}{{ fail "proxy.challenge requires an exact DNS hostname" }}{{ end -}}
 {{- if or (ne $parsed.scheme "https") (not (has $parsed.host (list $host (printf "%s:443" $host)))) }}{{ fail "inspection requires an exact HTTPS upstream on port 443" }}{{ end -}}
 {{- if hasKey $hosts $host }}{{ fail "only one inspected binding may own each exact hostname" }}{{ end -}}
 {{- $_ := set $hosts $host true -}}
@@ -286,7 +297,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if $copilot -}}
 {{- $origins := list $host -}}
 {{- if $binding.subscription -}}
-{{- $approved := list "api.githubcopilot.com" "api.business.githubcopilot.com" -}}
+{{- $approved := $copilotProvider.subscriptionHosts -}}
 {{- if not (has $host $approved) }}{{ fail "unsupported Copilot subscription origin" }}{{ end -}}
 {{- range $cfg.copilotProxy.inferenceHosts }}{{ if has . $approved }}{{ $origins = append $origins . }}{{ end }}{{ end -}}
 {{- else if has "github-copilot-messages-v1" $binding.profiles }}{{ fail "Copilot Messages requires the subscription destination" }}{{ end -}}
@@ -367,6 +378,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- end -}}
 {{- range $model := $binding.models -}}
 {{- $allowed := $model.credentialSources | default $sources -}}
+{{- if and $binding.inspect (not $binding.api) (not (has "override" $allowed)) }}{{ fail "inspected-only models require override credentials" }}{{ end -}}
 {{- $_ := set $model "configuredCredentialSources" $allowed -}}
 {{- $effectiveModes := list -}}
 {{- range $source := $binding.credentialSources -}}
@@ -397,10 +409,12 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- end -}}
 {{- if and $selfHosted.enabled (not $chatFound) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
 {{- if gt (len $hosts) 62 }}{{ fail "inspection supports at most 62 providers: Gateway API allows 64 listeners, including API and forward-proxy" }}{{ end -}}
-{{- if and (not $cfg.copilotProxy.enabled) (gt (len $hosts) 61) (include "infra-agentgateway.websocketEnabled" $effective) -}}
-{{- fail "websocket and inspection exceed the Gateway limit of 64 listeners" -}}
+{{- if and $cfg.proxy.challenge (empty $hosts) (empty $copilotProvider.inspectionHosts) }}{{ fail "proxy.challenge requires an inspected destination" }}{{ end -}}
+{{- $standaloneCount := add 2 (len $hosts) (ternary 1 0 $cfg.proxy.challenge) (ternary 1 0 (not (empty (include "infra-agentgateway.websocketEnabled" $effective)))) -}}
+{{- if and (not $cfg.copilotProxy.enabled) (gt $standaloneCount 64) -}}
+{{- fail "inspection, tunnel and websocket exceed the Gateway limit of 64 listeners" -}}
 {{- end -}}
-{{- if and $cfg.copilotProxy.enabled (gt (add 3 (len $cfg.copilotProxy.inferenceHosts) (len $hosts) (ternary 1 0 $cfg.publicPassthrough.enabled) (ternary 1 0 $cfg.proxy.enabled)) 64) }}{{ fail "shared proxy exceeds the Gateway limit of 64 listeners" }}{{ end -}}
+{{- if and $cfg.copilotProxy.enabled (gt (add 2 (len $copilotProvider.inspectionHosts) (len $hosts) (ternary 1 0 $cfg.publicPassthrough.enabled) (ternary 1 0 $cfg.proxy.enabled)) 64) }}{{ fail "shared proxy exceeds the Gateway limit of 64 listeners" }}{{ end -}}
 {{- if gt (len $destinations) 256 }}{{ fail "aggregate model destinations exceed 256" }}{{ end -}}
 {{- $localTargets := dict -}}
 {{- range $binding := $effective -}}
@@ -425,10 +439,10 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- $_ := set $binding "rerouteTargets" $targets -}}
 {{- end -}}
 {{- if not (kindIs "bool" $cfg.proxy.enabled) }}{{ fail "aiGateway.proxy.enabled must be boolean" }}{{ end -}}
-{{- if $cfg.proxy.enabled -}}
 {{- range $field, $_ := $cfg.proxy -}}
-{{- if not (has $field (list "enabled" "hostname" "port" "publicPort" "tlsSecretName" "signerSecretName" "ingressPeers")) }}{{ fail (printf "unknown aiGateway.proxy field %s" $field) }}{{ end -}}
+{{- if not (has $field (list "enabled" "challenge" "hostname" "port" "publicPort" "tlsSecretName" "signerSecretName" "ingressPeers")) }}{{ fail (printf "unknown aiGateway.proxy field %s" $field) }}{{ end -}}
 {{- end -}}
+{{- if $cfg.proxy.enabled -}}
 {{- range $field := list "hostname" "tlsSecretName" "signerSecretName" -}}
 {{- if not (regexMatch `^[a-z0-9]([-a-z0-9.]*[a-z0-9])?$` (get $cfg.proxy $field)) }}{{ fail (printf "aiGateway.proxy.%s must be an exact DNS name" $field) }}{{ end -}}
 {{- end -}}
@@ -449,6 +463,10 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if not (hasKey . "_gatewayRevision") -}}
 {{- $revision := dict "endpointAuthVersion" 1 "identityTelemetryVersion" 2 "admissionVersion" 6 "catalogVersion" 3 "bindings" (include "infra-agentgateway.aiBindings" . | fromJsonArray) "approvedOidcClients" .Values.aiGateway.approvedOidcClients "profiles" (.Files.Get "catalog/ai-profiles.yaml" | fromYaml) "models" (include "infra-agentgateway.effectiveModels" . | fromYamlArray) "mcp" (include "infra-agentgateway.effectiveMcpServers" . | fromYamlArray) -}}
 {{- if .Values.aiGateway.selfHosted.enabled }}{{ $_ := set $revision "native" (include "infra-agentgateway.selfHostedNativeBindings" . | fromJsonArray) }}{{ end -}}
+{{- $provider := include "infra-agentgateway.copilotProfile" . | fromJson -}}
+{{- if $provider.inspectionHosts }}{{ $_ := set $revision "copilot" $provider }}{{ end -}}
+{{- if or .Values.aiGateway.proxy.enabled .Values.aiGateway.copilotProxy.enabled }}{{ $_ := set $revision "proxyAccess" (include "infra-agentgateway.proxyAccessPolicy" . | fromJson) }}{{ end -}}
+{{- if .Values.aiGateway.proxy.challenge }}{{ $_ := set $revision "tunnel" (include "infra-agentgateway.tunnelDestinations" . | fromJson) }}{{ end -}}
 {{- $_ := set . "_gatewayRevision" ($revision | toJson | sha256sum) -}}
 {{- end -}}
 {{- get . "_gatewayRevision" -}}
