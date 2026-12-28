@@ -46,6 +46,10 @@ DESTINATION = f"remote/github/copilot/{MODEL}"
 PROVIDER_TOKEN = "Bearer tid=fixture;exp=1:signature"
 PROXY_KEY = "Basic Zml4dHVyZTphbGxvdw=="
 TEXT = "Jane Doe"
+VS_VERSIONS = {"editor-version": "VS/Lab/1.2.3", "editor-plugin-version": "copilot-vs-chat/4.5.6",
+               "x-github-api-version": "2025-09-01"}
+VS_IDS = {"x-client-session-id": "discard-session", "x-client-machine-id": "discard-machine",
+          "editor-device-id": "discard-device"}
 
 
 @contextmanager
@@ -162,7 +166,7 @@ async def check_accounting(admin, log, destination, model, transport):
         assert "test-user" not in stdout and "test-key" not in stdout
         captured = json.dumps(records) + stdout
         assert not any(v in captured for v in (PROVIDER_TOKEN, PROXY_KEY, TEXT, REVERSIBLE_TOKEN,
-                                                "/chat/completions", "login-cookie", "/login-private", "discard-me",
+                                                "/chat/completions", "login-cookie", "/login-private", *VS_IDS.values(),
                                                 REJECTED_SNI))
 
 
@@ -247,10 +251,9 @@ def discovery_read(host=BUSINESS, path="/models", credential=PROVIDER_TOKEN, **h
 
 
 def check_discovery(tls, reads, identity):
-    vs = {"editor-version": "VS/Lab/1.2.3", "editor-plugin-version": "copilot-vs-chat/4.5.6",
-          "x-github-api-version": "2025-10-01"}
+    vs = VS_VERSIONS
     code = {"editor-version": "vscode/1.123.4", "copilot-integration-id": "vscode-chat"}
-    session = ("x-client-session-id", "discard-me")
+    session = ("x-client-session-id", VS_IDS["x-client-session-id"])
 
     def get(conn, hints, *extra, path="/models", credential=PROVIDER_TOKEN):
         conn.putrequest("GET", path, skip_host=True)
@@ -263,10 +266,9 @@ def check_discovery(tls, reads, identity):
         response.read()
         return response.status
 
-    vs_ids = [session, ("x-client-machine-id", "discard"), ("editor-device-id", "discard")]
-    for hints, discard, field in [(vs, vs_ids, "principal_id"), (code, [("vscode-sessionid", "discard")], "credential_id")]:
+    for hints, discard, field in [(vs, VS_IDS, "principal_id"), (code, {"vscode-sessionid": "discard"}, "credential_id")]:
         with challenged_connection(tls, BUSINESS) as conn:
-            assert get(conn, hints, *discard, ("traceparent", "discard")) == 200
+            assert get(conn, hints, *discard.items(), ("traceparent", "discard")) == 200
             assert reads == [discovery_read(**hints)]
             reads.clear()
             original = identity[field]
@@ -475,8 +477,11 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
         conn = http.client.HTTPSConnection("127.0.0.1", 3128, context=client_tls, timeout=5,
                                            source_address=("127.0.0.2", 0))
         conn.set_tunnel(origin, 443, headers={"Proxy-Authorization": proxy_key} if proxy_key else {})
-        headers = {"Host": origin, "Content-Type": "application/json", "Editor-Version": "vscode/1.123.4",
-                   "Editor-Plugin-Version": "copilot-chat/1.2.3", "X-Initiator": "user"}
+        headers = {"Host": origin, "Content-Type": "application/json", "X-Initiator": "user"}
+        if case == "messages":
+            headers.update(VS_VERSIONS | VS_IDS)
+        else:
+            headers.update({"Editor-Version": "vscode/1.123.4", "Editor-Plugin-Version": "copilot-chat/1.2.3"})
         if credential:
             headers["Authorization"] = credential
         try:
@@ -645,6 +650,12 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
         assert headers["editor-version"].startswith("agentgateway/")
         if case == "legacy":
             assert "editor-plugin-version" not in headers
+        elif case == "messages":
+            assert headers["editor-plugin-version"] == VS_VERSIONS["editor-plugin-version"]
+            # The pinned Copilot provider sets its own API date for inference.
+            assert headers["x-github-api-version"] == "2025-10-01"
+            assert VS_IDS.keys().isdisjoint(headers)
+            assert not any(value in header for value in VS_IDS.values() for header in headers.values())
         else:
             assert headers["editor-plugin-version"] == "copilot-chat/1.2.3"
         assert TEXT.encode() not in upstream and REVERSIBLE_TOKEN.encode() in upstream
