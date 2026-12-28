@@ -5,6 +5,7 @@ pluginVersionPattern: '(?i)^copilot(-vs)?(-chat)?/[0-9]{1,10}([.][0-9]{1,10}){1,
 discardHeaders:
   - x-client-session-id
   - x-client-machine-id
+  - editor-device-id
   - x-client-version
   - x-github-client-version
   - x-vs-machine-id
