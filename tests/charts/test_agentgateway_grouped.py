@@ -21,7 +21,7 @@ from test_agentgateway_inspection import (
 )
 
 
-CHALLENGE_IMAGE = "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.32.0@sha256:" + "a" * 64
+CHALLENGE_IMAGE = "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.33.0@sha256:" + "a" * 64
 
 
 def capacity_values(count, inspected=0):
@@ -65,7 +65,7 @@ class GroupedGatewayTests(unittest.TestCase):
         self.assertGreater(policy["idleSeconds"], int(timeout.removesuffix("s")))
         self.assertEqual(policy["revision"], catalog(result)["policy_revision"])
         self.assertEqual(policy["inspect"], ["provider-0.example.test"])
-        self.assertFalse(policy["passthrough"])
+        self.assertNotIn("publicExcept", policy)
         params = resource(result, "AgentgatewayParameters", "infra-agentgateway-parameters")["spec"]
         raw = params["rawConfig"]
         for fields in (raw["frontendPolicies"]["accessLog"], raw["config"]["tracing"]["fields"]):
@@ -157,7 +157,9 @@ class GroupedGatewayTests(unittest.TestCase):
         self.assertEqual(backend["spec"]["static"], {"host": "127.0.0.1", "port": 3130})
         policy = json.loads(resource(passed, "ConfigMap", "forward-proxy-policy")["data"]["destinations.json"])
         self.assertEqual(policy["inspect"], ["api.githubcopilot.com"])
-        self.assertEqual(policy["passthrough"], ["api.github.com"])
+        self.assertNotIn("api.github.com", policy["publicExcept"])
+        self.assertTrue({"api.githubcopilot.com", "api.enterprise.githubcopilot.com",
+                         "api.openai.com", "api.deepseek.com", "private.example.test"} <= set(policy["publicExcept"]))
         guard = resource(passed, "AgentgatewayPolicy", "forward-proxy-destination")["spec"]
         self.assertEqual(guard["targetRefs"][0]["port"], 443)
         self.assertEqual(guard["frontend"]["networkAuthorization"]["action"], "Require")
@@ -173,6 +175,19 @@ class GroupedGatewayTests(unittest.TestCase):
         self.assertIn({"name": "public_tunnel", "expression": "true"}, log["attributes"]["add"])
         self.assertNotEqual(catalog(passed)["policy_revision"], revision)
         gateway["publicPassthrough"]["reviewedHosts"].append("api.githubcopilot.com")
+        self.assertIn("reserved or blocked", render("agentgateway", values, check=False).stderr)
+        gateway["publicPassthrough"].update(reviewedHosts=[], blockedHosts=["blocked.example.org"])
+        values["self-hosted-api-providers"] = [{
+            "id": "offline", "enabled": False, "upstreamURL": "https://offline.example.org",
+            "models": [{"name": "offline-model", "upstreamURL": "https://alternate.example.org/v1"}],
+        }]
+        gateway["selfHosted"] = {"transcription": {"upstreamURL": "https://audio.example.org"}}
+        result = render("agentgateway", values)
+        data = resource(result, "ConfigMap", "forward-proxy-policy")["data"]
+        blocked = json.loads(data["destinations.json"])["publicExcept"]
+        self.assertEqual(set(blocked), set(policy["publicExcept"]) | {
+            "blocked.example.org", "offline.example.org", "alternate.example.org", "audio.example.org"})
+        gateway["publicPassthrough"]["blockedHosts"].append("api.github.com")
         self.assertIn("reserved or blocked", render("agentgateway", values, check=False).stderr)
 
     def test_catalog_rejects_conflicting_provider_and_client_data(self):
@@ -202,10 +217,9 @@ class GroupedGatewayTests(unittest.TestCase):
             rule = yaml.safe_load(provider.read_text())
             for path, patch in [
                 (client, {"credentials": ["override"]}),
-                (client, {"integrationIds": ["vscode-chat"]}),
                 (client, {"discardHeaders": ["x-api-key"]}),
-                (client, {"editorVersionPattern": "^" + "a" * 255 + "$"}),
-                (client, {"pluginVersionPattern": "^[$"}),
+                (client, {"discardHeaders": ["editor-version"]}),
+                (provider, {"discovery": rule["discovery"] | {"apiVersionPattern": "^[$"}}),
                 (provider, {"clients": "visual-studio"}),
                 (provider, {"signInHost": rule["subscriptionHosts"][0]}),
                 (provider, {"discovery": rule["discovery"] | {"modelPaths": ["/responses"]}}),
@@ -216,8 +230,10 @@ class GroupedGatewayTests(unittest.TestCase):
                     self.assertNotEqual(render(chart, values, check=False).returncode, 0)
                     path.write_text(saved)
             before = revision(render(chart, values))
-            original["integrationIds"].append("another-vs-id")
+            original["discardHeaders"].append("x-editor-instance")
             client.write_text(yaml.safe_dump(original))
+            self.assertNotEqual(revision(render(chart, values)), before)
+            provider.write_text(yaml.safe_dump(rule | {"clients": []}))
             self.assertNotEqual(revision(render(chart, values)), before)
 
         gateway = values["aiGateway"]

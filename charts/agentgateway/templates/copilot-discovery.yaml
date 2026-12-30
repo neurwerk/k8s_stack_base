@@ -1,17 +1,9 @@
 {{- if .Values.aiGateway.copilotProxy.enabled }}
 {{- $provider := include "infra-agentgateway.copilotProfile" . | fromJson }}
 {{- $discovery := $provider.discovery }}
-{{- $editors := list }}
-{{- $integrations := list }}
-{{- range $provider.clients }}
-{{- $editors = append $editors .editorVersionPattern }}
-{{- $integrations = concat $integrations .integrationIds }}
-{{- end }}
-{{- $strip := $discovery.discardHeaders }}
-{{/* Each removal stage accepts at most 16 names. Check the complete set again at the backend. */}}
-{{- $backendStrip := concat $strip $provider.discardHeaders }}
+{{- $backendStrip := concat $discovery.discardHeaders $provider.discardHeaders }}
 {{- $subscription := concat $discovery.subscriptionDiscardHeaders $provider.clientRemovals }}
-{{- if or (gt (len $backendStrip) 16) (gt (len $subscription) 32) }}{{ fail "Copilot discovery header removal exceeds the available stages" }}{{ end }}
+{{- if gt (len $backendStrip) 16 }}{{ fail "Copilot discovery header removal exceeds 16 names" }}{{ end }}
 {{- range $host := $provider.inspectionHosts }}
 {{- $native := has $host $provider.subscriptionHosts }}
 {{- $signIn := eq $host $provider.signInHost }}
@@ -22,8 +14,7 @@
 {{- if $native }}{{ $paths = concat $paths $discovery.subscriptionPaths }}{{ end }}
 {{- $admission := dict "root" $ "entry" (dict "mode" "forward_proxy") "binding" (dict "id" "copilot-forward-proxy") }}
 {{- $metadata := ternary $subscription $provider.clientRemovals $native }}
-{{- $split := min 16 (len $metadata) | int }}
-{{- $accepted := concat $backendStrip $metadata (list "host" "authorization" "accept" "user-agent" "x-github-api-version" "editor-version" "editor-plugin-version" "copilot-integration-id") }}
+{{- $accepted := concat $backendStrip (list "host" "authorization" "accept" "user-agent" "x-github-api-version" "editor-version" "editor-plugin-version" "copilot-integration-id") }}
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -38,9 +29,6 @@ spec:
         - method: GET
           path: {type: Exact, value: {{ . | quote }}}
         {{- end }}
-      filters:
-        - type: RequestHeaderModifier
-          requestHeaderModifier: {remove: {{ slice $metadata 0 $split | toJson }}}
       backendRefs: [{group: agentgateway.dev, kind: AgentgatewayBackend, name: {{ $name }}}]
 ---
 apiVersion: agentgateway.dev/v1alpha1
@@ -50,10 +38,6 @@ spec:
   targetRefs: [{group: gateway.networking.k8s.io, kind: HTTPRoute, name: {{ $name }}, sectionName: read}]
   traffic:
     phase: PostRouting
-    {{- if gt (len $metadata) $split }}
-    transformation:
-      request: {remove: {{ slice $metadata $split | toJson }}}
-    {{- end }}
     authorization:
       action: Allow
       policy:
@@ -65,10 +49,30 @@ spec:
             request.method == "GET" && request.pathAndQuery in {{ $paths | toJson }} &&
             size(request.body) == 0 && !("transfer-encoding" in request.headers) &&
             (!("content-length" in request.headers) || request.headers["content-length"] == "0") &&
-            {{ include "infra-agentgateway.discoveryClient" $provider | nindent 12 }} &&
-            (!("x-github-api-version" in request.headers) || request.headers["x-github-api-version"].matches({{ $discovery.apiVersionPattern | toJson }})) &&
-            request.headers.raw().all(h, h in {{ $accepted | toJson }} &&
-            size(request.headers.raw()[h]) == 1 && (h == "authorization" || size(request.headers[h]) <= 512))
+            request.headers.raw().all(h, size(request.headers.raw()[h]) == 1 &&
+              (h in {{ concat $accepted $metadata | toJson }} || {{ include "infra-agentgateway.clientMetadata" $ | nindent 14 }}) &&
+              (h == "authorization" || size(request.headers[h]) <= 512))
+    # Apply the same negotiation rules as inference. Never send discovery
+    # bodies, credentials from CONNECT, or provider responses for processing.
+    extProc:
+      backendRef:
+        group: ""
+        kind: Service
+        name: monitor-agentgateway-extproc-service
+        namespace: monitor-agentgateway-extproc
+        port: {{ $.Values.guardrails.llmPolicyEngine.extProcPort }}
+      failureMode: FailClosed
+      metadataContext:
+        neurwerk.discovery:
+          provider_id: '"github-copilot"'
+          policy_revision: 'metadata.neurwerk_identity.policy_revision'
+          path: 'metadata.neurwerk_identity.path'
+      processingOptions:
+        requestHeaderMode: Send
+        requestBodyMode: None
+        responseHeaderMode: Skip
+        responseBodyMode: None
+        allowModeOverride: false
     retry: {attempts: 1, precondition: 'false', codes: []}
 ---
 apiVersion: agentgateway.dev/v1alpha1
@@ -87,17 +91,6 @@ spec:
           - {name: host, value: {{ $host | toJson | squote }}}
           - {name: accept, value: '"application/json"'}
           - {name: user-agent, value: '"Neurwerk-Copilot-Proxy"'}
-          # Only approved selectors survive. Unknown hints get base discovery.
-          - name: editor-version
-            value: >-
-              "editor-version" in request.headers &&
-              {{ $editors | toJson }}.exists(p, request.headers["editor-version"].matches(p))
-              ? request.headers["editor-version"] : null
-          - name: copilot-integration-id
-            value: >-
-              "copilot-integration-id" in request.headers &&
-              request.headers["copilot-integration-id"] in {{ $integrations | toJson }}
-              ? request.headers["copilot-integration-id"] : null
     authorization:
       action: Allow
       policy:
@@ -107,7 +100,7 @@ spec:
             metadata.neurwerk_identity.path in {{ $paths | toJson }} &&
             metadata.neurwerk_identity.method == "GET" &&
             metadata.neurwerk_identity.provider_headers == ["authorization"] &&
-            request.headers.raw().all(h, !(h in {{ $metadata | toJson }})) &&
+            request.headers.raw().all(h, h in {{ $accepted | toJson }}) &&
             request.pathAndQuery in {{ $paths | toJson }} && size(request.body) == 0 &&
             ({{ include "infra-agentgateway.copilotCredential" (dict "root" $ "host" $host) }})
 {{- end }}

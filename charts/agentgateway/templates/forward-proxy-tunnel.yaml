@@ -59,8 +59,8 @@ spec:
             json(source.connectHeaders["x-neurwerk-tunnel"]).with(t,
               t.revision == {{ $revision | toJson }} &&
               (has(destination.hostname) ?
-                (t.mode == "passthrough" && t.host == destination.hostname &&
-                 t.host in {{ $destinations.passthrough | toJson }} && !("proxy-authorization" in source.connectHeaders))
+                ({{ $cfg.publicPassthrough.enabled }} && t.mode == "passthrough" &&
+                 t.host == destination.hostname && !("proxy-authorization" in source.connectHeaders))
                 : (t.mode == "inspect" && size(source.connectHeaders.raw()["proxy-authorization"]) == 1)))
 {{- if $cfg.proxy.enabled }}
 ---

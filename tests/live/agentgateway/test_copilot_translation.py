@@ -26,7 +26,7 @@ def enable_challenge(values):
     values["aiGateway"]["copilotProxy"]["requestLogLevel"] = "debug"
     values["aiGateway"]["publicPassthrough"] = {"enabled": True, "reviewedHosts": [LOGIN]}
     values["infraAgentgatewayWrapper"] = {"forwardProxy": {
-        "image": "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.32.0@sha256:" + "a" * 64}}
+        "image": "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.33.0@sha256:" + "a" * 64}}
 
 
 def fixture_manifests(directory, rendered=None):
@@ -40,7 +40,8 @@ def fixture_manifests(directory, rendered=None):
         name = obj["metadata"]["name"]
         if obj["kind"] in kinds and (
             "copilot" in name or name in {"infra-agentgateway-extauth-apikey-bridge-backend",
-                                         "infra-agentgateway-extproc-backend", "forward-proxy-destination",
+                                         "infra-agentgateway-extproc-backend", "infra-agentgateway-extproc-websocket",
+                                         "forward-proxy-destination",
                                          "public-passthrough", "public-passthrough-log"}
         ):
             if obj["kind"] == "TLSRoute":
@@ -58,7 +59,7 @@ def fixture_manifests(directory, rendered=None):
     objects.append({
         "apiVersion": "v1", "kind": "Service",
         "metadata": {"namespace": PROCESSOR_NS, "name": "monitor-agentgateway-extproc-service"},
-        "spec": {"ports": [{"port": 9000, "name": "grpc"}]},
+        "spec": {"ports": [{"port": 9000, "name": "grpc"}, {"port": 9001, "name": "websocket"}]},
     })
     _, tls = inspection_tls(directory)
     objects.append({

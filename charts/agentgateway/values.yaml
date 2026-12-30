@@ -13,7 +13,7 @@ infraAgentgatewayWrapper:
 
   forwardProxy:
     # image pins the processor release containing the loopback CONNECT handler.
-    image: "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.32.0@sha256:035cce5362ae9efcc579dbf60573fe4f8bf4e35c4c93bceb827cb1531f03e1e4"
+    image: "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.33.0@sha256:d6fdb13b9092e6cca9af3d6040c611e530793d7037e5c36489bfa1aa86ed8218"
     # resources bound the handler independently of the gateway.
     resources:
       requests: {cpu: 25m, memory: 64Mi}
@@ -98,7 +98,7 @@ aiGateway:
   publicPassthrough:
     enabled: false
     warnOnUnknownHosts: true
-    # With proxy.challenge, only these exact hosts can use passthrough.
+    # reviewedHosts suppresses warnings for these exact public hosts.
     reviewedHosts: []
     blockedHosts: []
     # Include installation-owned public address ranges that must never be dialed.
@@ -115,7 +115,7 @@ aiGateway:
     nodeName: ""
     hostIP: ""
     allowedSourceCIDRs: []
-    # Requires proxy.challenge and api.github.com in publicPassthrough.reviewedHosts.
+    # Requires proxy.challenge and publicPassthrough.enabled.
     # Tunnel sign-in instead of inspecting the token-only routes.
     githubApiPassthrough: false
     # Only these exact native model-service hosts receive inference listeners.

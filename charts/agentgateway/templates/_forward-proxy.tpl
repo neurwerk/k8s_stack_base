@@ -11,17 +11,17 @@
 {{- range include "infra-agentgateway.aiBindings" . | fromJsonArray -}}
 {{- if .inspect }}{{ $hosts = append $hosts .host }}{{ end -}}
 {{- end -}}
-{{- $pass := list -}}
+{{- $destinations := dict "inspect" (sortAlpha $hosts) -}}
 {{- if .Values.aiGateway.publicPassthrough.enabled -}}
-{{- $pass = .Values.aiGateway.publicPassthrough.reviewedHosts -}}
-{{- if gt (len (toJson $pass)) 15000 }}{{ fail "reviewedHosts exceeds the tunnel authorization budget" }}{{ end -}}
+{{- $_ := set $destinations "publicExcept" (include "infra-agentgateway.publicTunnelReservedHosts" . | fromJsonArray) -}}
+{{- if gt (len (toJson .Values.aiGateway.publicPassthrough.reviewedHosts)) 15000 }}{{ fail "reviewedHosts exceeds the tunnel logging budget" }}{{ end -}}
 {{- end -}}
 {{- $timeout := include "infra-agentgateway.inspectionTimeout" . -}}
 {{- if not (regexMatch `^[1-9][0-9]{0,3}s$` $timeout) }}{{ fail "proxy.challenge requires extProcTimeout in whole seconds" }}{{ end -}}
 {{/* Leave time for the inspected request to reach the provider after the last processor reply. */}}
 {{- $idle := add 30 (max 630 (trimSuffix "s" $timeout | int)) -}}
 {{- if gt $idle 7200 }}{{ fail "proxy.challenge requires extProcTimeout plus 30 seconds to fit in two hours" }}{{ end -}}
-{{- dict "inspect" (sortAlpha $hosts) "passthrough" (sortAlpha $pass) "idleSeconds" $idle | mustToJson -}}
+{{- set $destinations "idleSeconds" $idle | mustToJson -}}
 {{- end -}}
 
 {{- define "infra-agentgateway.proxyAccessPolicy" -}}

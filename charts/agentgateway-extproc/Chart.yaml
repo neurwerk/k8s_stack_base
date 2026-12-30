@@ -5,5 +5,5 @@ description: |
   Called by AgentGateway via extProc traffic policy.
   No Gateway/HTTPRoute — internal-only.
 type: application
-version: 2.8.0
-appVersion: "0.32.0"
+version: 2.9.0
+appVersion: "0.33.0"

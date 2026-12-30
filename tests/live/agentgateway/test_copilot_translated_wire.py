@@ -1,4 +1,4 @@
-"""Opt-in Copilot HTTP acceptance with the v1.8.0 controller and data plane."""
+"""Opt-in Copilot acceptance with the v1.8.0 controller and data plane."""
 
 import asyncio
 from contextlib import AsyncExitStack, contextmanager
@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import ssl
 import subprocess
@@ -21,15 +22,18 @@ import pytest
 import yaml
 
 from agentgateway_extproc.config.client_profiles import ClientProfiles
-from agentgateway_extproc.config.settings import EngineSettings, Settings
+from agentgateway_extproc.config.settings import EngineSettings, Settings, WebSocketSettings
 from agentgateway_extproc.controllers import forward_proxy
 from agentgateway_extproc.controllers.grpc_servicer import ExtProcServicer
+from agentgateway_extproc.controllers.websocket import WebSocketListener
 from agentgateway_extproc.gen import ext_proc_pb2_grpc
+from agentgateway_extproc.lib.docling import DoclingClient
 from agentgateway_extproc.lib.engine.client import EngineClient
 from agentgateway_extproc.lib.http import create_session
+from agentgateway_extproc.lib.notice.preferences import NoticePreferencesClient
 from studio_collector.sources import LlmSource
 from tests.conftest import REVERSIBLE_TOKEN, engine_reply, mock_http_session
-from helm import LINT_VALUES, render, resource
+from helm import LINT_VALUES, ROOT, render, resource
 from test_accounting import port
 from test_copilot_translation import GATEWAY, HERE, LOGIN, NAMESPACE, PROCESSOR_NS, enable_challenge, fixture_manifests
 from test_streaming import HEADER, SHA256
@@ -40,16 +44,27 @@ BUSINESS = "api.business.githubcopilot.com"
 INDIVIDUAL = "api.individual.githubcopilot.com"
 SIGN_IN = "api.github.com"
 REJECTED_SNI = "private-session.example.org"
+UNLISTED = "unlisted.example.org"
 SUBSCRIPTION = "remote/github/copilot/subscription"
 MODEL = "gpt-5-mini"
 DESTINATION = f"remote/github/copilot/{MODEL}"
 PROVIDER_TOKEN = "Bearer tid=fixture;exp=1:signature"
 PROXY_KEY = "Basic Zml4dHVyZTphbGxvdw=="
 TEXT = "Jane Doe"
+DISCOVERY_BODY = b'{"data":[{"id":"fixture-model","name":"Fixture Model"}]}\n'
+CODE_IDS = {"vscode-sessionid": "discard-session", "vscode-machineid": "discard-machine"}
 VS_VERSIONS = {"editor-version": "VS/Lab/1.2.3", "editor-plugin-version": "copilot-vs-chat/4.5.6",
                "x-github-api-version": "2025-09-01"}
 VS_IDS = {"x-client-session-id": "discard-session", "x-client-machine-id": "discard-machine",
           "editor-device-id": "discard-device"}
+SDK = {"editor-version": "copilot/1.0.104-3", "copilot-integration-id": "visualstudio-chat",
+       "x-github-api-version": "2026-08-01"}
+OTHER = {"editor-version": "unfamiliar/2.0+build.7", "editor-plugin-version": "plugin/1.0-preview",
+         "copilot-integration-id": "new-ide"}
+SDK_METADATA = {name: "discard-" + name for name in (
+    "copilot-harness-id", "x-agent-task-id", "x-github-repository-host", "x-github-repository-nwo",
+    "x-interaction-id", "x-interaction-type", "x-stainless-helper-method",
+)}
 
 
 @contextmanager
@@ -72,7 +87,7 @@ def postgres(directory):
 def origin_tls(directory):
     key, csr, cert = (directory / name for name in ("origin.key", "origin.csr", "origin.crt"))
     ext = directory / "origin.ext"
-    ext.write_text(f"subjectAltName=DNS:{HOST},DNS:{BUSINESS},DNS:{LOGIN}\nextendedKeyUsage=serverAuth\n")
+    ext.write_text(f"subjectAltName=DNS:{HOST},DNS:{BUSINESS},DNS:{LOGIN},DNS:{UNLISTED}\nextendedKeyUsage=serverAuth\n")
     subprocess.run(["openssl", "req", "-new", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
                     "-keyout", key, "-out", csr, "-subj", f"/CN={HOST}"], check=True, capture_output=True)
     subprocess.run(["openssl", "x509", "-req", "-in", csr, "-CA", directory / "ca.crt",
@@ -83,7 +98,7 @@ def origin_tls(directory):
     return tls
 
 
-def localize_peers(manifests, directory, peer, processor, origins):
+def localize_peers(manifests, directory, peer, processor, origins, websocket):
     """Replace network placement before translation. Preserve hostname, auth, grant and route policies."""
     for obj in manifests:
         kind, name = obj["kind"], obj["metadata"]["name"]
@@ -102,6 +117,7 @@ def localize_peers(manifests, directory, peer, processor, origins):
         if kind == "Service" and name == "monitor-agentgateway-extproc-service":
             obj["spec"].update(clusterIP="127.0.0.5", selector={"fixture": "extproc"})
             obj["spec"]["ports"][0]["targetPort"] = processor
+            obj["spec"]["ports"][1]["targetPort"] = websocket
     manifests += [
         {"apiVersion": "v1", "kind": "ConfigMap", "metadata": {"name": "fixture-root", "namespace": NAMESPACE},
          "data": {"ca.crt": (directory / "ca.crt").read_text()}},
@@ -167,7 +183,7 @@ async def check_accounting(admin, log, destination, model, transport):
         captured = json.dumps(records) + stdout
         assert not any(v in captured for v in (PROVIDER_TOKEN, PROXY_KEY, TEXT, REVERSIBLE_TOKEN,
                                                 "/chat/completions", "login-cookie", "/login-private", *VS_IDS.values(),
-                                                REJECTED_SNI))
+                                                REJECTED_SNI, UNLISTED, *SDK_METADATA.values()))
 
 
 def messages_stream():
@@ -224,17 +240,22 @@ def challenged_connection(tls, host, *, server_name=None):
 
 
 def check_login(tls, reads):
-    conn = http.client.HTTPSConnection("127.0.0.1", 3128, context=tls, timeout=5,
-                                       source_address=("127.0.0.2", 0))
-    conn.set_tunnel(LOGIN, 443, headers={"Proxy-Authorization": PROXY_KEY})
-    try:
-        conn.request("GET", "/login-private", headers={"Host": LOGIN, "Cookie": "login-cookie"})
-        reply = conn.getresponse()
-        assert reply.status == 200 and not reply.read()
-        assert reads == [(LOGIN, "/login-private", [("accept-encoding", "identity"), ("cookie", "login-cookie"), ("host", LOGIN)])]
-        reads.clear()
-    finally:
-        conn.close()
+    for host in (LOGIN, UNLISTED):
+        conn = http.client.HTTPSConnection("127.0.0.1", 3128, context=tls, timeout=5,
+                                           source_address=("127.0.0.2", 0))
+        conn.set_tunnel(host, 443, headers={"Proxy-Authorization": PROXY_KEY})
+        try:
+            conn.request("GET", "/login-private", headers={"Host": host, "Cookie": "login-cookie"})
+            reply = conn.getresponse()
+            assert reply.status == 200 and not reply.read()
+            assert reads == [(LOGIN, "/login-private", [("accept-encoding", "identity"), ("cookie", "login-cookie"), ("host", host)])]
+            reads.clear()
+        finally:
+            conn.close()
+    for host in ("blocked.example.org", "denied.invalid", "api.enterprise.githubcopilot.com",
+                 "api.openai.com", "api.deepseek.com"):
+        with socket.create_connection(("127.0.0.1", 3128), 5, ("127.0.0.2", 0)) as sock:
+            assert connect_on_socket(sock, host, PROXY_KEY) == 403
     with socket.create_connection(("127.0.0.1", 3128), 5, ("127.0.0.2", 0)) as sock:
         assert connect_on_socket(sock, LOGIN, PROXY_KEY) == 200
         try:
@@ -242,6 +263,33 @@ def check_login(tls, reads):
                 raise AssertionError("unapproved SNI completed TLS")
         except (ConnectionResetError, ssl.SSLEOFError):
             pass
+
+
+def check_tunnel_logs(events):
+    """Pass actual access log fields through the deployed Lua classifier and index projection."""
+    for warn in (True, False):
+        config = {"reviewedHosts": [LOGIN], "enabled": True, "warnOnUnknownHosts": warn}
+        result = render("fluent-bit", {"aiGateway": {"publicPassthrough": config}})
+        script = resource(result, "ConfigMap", "monitor-fluent-bit-application-errors")["data"]["application-errors.lua"]
+        for event in events:
+            host = event.get("tls.sni")
+            level = "WARNING" if warn and host is None else "INFO"
+            script += f"""
+do
+    local record = {{
+        log = {json.dumps(json.dumps(event))},
+        application = {{public_tunnel = true, level = {json.dumps(event['level'])}, ["tls.sni"] = {json.dumps(host) if host else 'nil'}}},
+        kubernetes = {{namespace_name = "infra-agentgateway", container_name = "agentgateway",
+                      pod_name = "copilot-forward-proxy-fixture"}},
+    }}
+    local _, ts, classified = application_error("kube", os.time(), record)
+    local _, _, indexed = opensearch_record("kube", ts, classified)
+    assert(indexed.stack_log.level == "{level}")
+    assert(indexed.stack_log.tunnel_host == {json.dumps(host) if host else 'nil'})
+    assert(not indexed.log:find("{UNLISTED}", 1, true))
+end
+"""
+        subprocess.run(["lua", "-"], input=script, text=True, check=True, capture_output=True)
 
 
 def discovery_read(host=BUSINESS, path="/models", credential=PROVIDER_TOKEN, **hints):
@@ -263,10 +311,12 @@ def check_discovery(tls, reads, identity):
             conn.putheader(key, value)
         conn.endheaders()
         response = conn.getresponse()
-        response.read()
+        body = response.read()
+        if response.status == 200:
+            assert body == DISCOVERY_BODY
         return response.status
 
-    for hints, discard, field in [(vs, VS_IDS, "principal_id"), (code, {"vscode-sessionid": "discard"}, "credential_id")]:
+    for hints, discard, field in [(vs, VS_IDS, "principal_id"), (code, CODE_IDS, "credential_id")]:
         with challenged_connection(tls, BUSINESS) as conn:
             assert get(conn, hints, *discard.items(), ("traceparent", "discard")) == 200
             assert reads == [discovery_read(**hints)]
@@ -278,26 +328,44 @@ def check_discovery(tls, reads, identity):
             finally:
                 identity[field] = original
             assert not reads
-    editor = {"editor-version": "unrecognized/1.0"}
-    integration = {"copilot-integration-id": "unknown"}
     with challenged_connection(tls, BUSINESS) as conn:
-        for hints in (editor, integration, editor | integration):
-            assert get(conn, hints) == 200
-            assert reads == [discovery_read()]
+        for hints in (SDK, SDK | {"editor-version": "copilot/2.100.0-preview.9"}, OTHER,
+                      vs | {"copilot-integration-id": "vscode-chat"}, code, {}):
+            assert get(conn, hints, session, ("x-unknown-context", "discard"), *SDK_METADATA.items()) == 200
+            assert reads == [discovery_read(**hints)]
             reads.clear()
-    for hints, extra in [(vs | {"copilot-integration-id": "vscode-chat"}, []), (code, [session]),
-                         (code | integration, []), (code | editor, []), (editor | integration, [session]),
-                         (code | {"editor-plugin-version": vs["editor-plugin-version"]}, []),
-                         (vs, [session, session]), (vs, [(session[0], "x" * 513)])]:
+    for extra in [[session, session], [(session[0], "x" * 513)], [("editor-version", "editor/1 private")],
+                  [("editor-version", "a/1"), ("Editor-Version", "b/2")], [("x-github-api-version", "bad")],
+                  [("x-neurwerk-private", "bad")], [("x-api-key", "second-credential")]]:
         with challenged_connection(tls, BUSINESS) as conn:
-            assert get(conn, hints, *extra) == 403 and not reads
+            assert get(conn, {}, *extra) == 403 and not reads
     for host, path, credential in [(SIGN_IN, "/copilot_internal/user", "token fixture"),
                                    (INDIVIDUAL, "/models", PROVIDER_TOKEN)]:
         with challenged_connection(tls, host) as conn:
             assert get(conn, code, ("vscode-sessionid", "discard"), path=path, credential=credential) == 200
             assert reads == [discovery_read(host, path, credential, **code)]
             reads.clear()
-            assert get(conn, code, session, path=path, credential=credential) == 403 and not reads
+            assert get(conn, code, session, path=path, credential=credential) == 200
+            assert reads == [discovery_read(host, path, credential, **code)]
+            reads.clear()
+
+
+def check_upgrade(tls, accepted):
+    """Observe the wire status and the real processor's provider header projection."""
+    upgrade = {"Authorization": PROVIDER_TOKEN, "Upgrade": "websocket", "Connection": "Upgrade",
+               "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="}
+    for hints in (SDK, SDK | {"editor-version": "copilot/2.7.11-4"}, OTHER):
+        with challenged_connection(tls, BUSINESS) as conn:
+            metadata = SDK_METADATA | VS_IDS | CODE_IDS | {"x-new": "a" * 512}
+            conn.request("GET", "/responses", headers=upgrade | hints | metadata)
+            reply = conn.getresponse()
+            assert reply.status == 101 and reply.getheader("Sec-WebSocket-Accept") == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo="
+            assert accepted.pop() == (BUSINESS, "/responses", {"Authorization": PROVIDER_TOKEN, **hints})
+    for invalid in ({"x-new": "a" * 513}, {"x-neurwerk-private": "bad"}, {"x-agentgateway-extra": "bad"},
+                    {"sec-websocket-protocol": "unsupported"}, {"x-api-key": "second-credential"}):
+        with challenged_connection(tls, BUSINESS) as conn:
+            conn.request("GET", "/responses", headers=upgrade | SDK | invalid)
+            assert conn.getresponse().status == 403 and not accepted
 
 
 def check_inner_authority(tls, reads):
@@ -330,8 +398,15 @@ def check_inner_authority(tls, reads):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["legacy", "json", "sse", "subscription", "responses", "messages"])
+@pytest.mark.parametrize("case", ["legacy", "json", "sse", "subscription", "responses", "messages", "no_clients"])
 async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
+    chart = ROOT / "charts/agentgateway"
+    no_clients = case == "no_clients"
+    if no_clients:
+        chart = Path(shutil.copytree(chart, tmp_path / "agentgateway"))
+        provider = chart / "catalog/providers/github-copilot.yaml"
+        provider.write_text(yaml.safe_dump(yaml.safe_load(provider.read_text()) | {"clients": []}))
+        case = "messages"
     trace_format = case if case in {"json", "sse"} else None
     subscription = case in {"subscription", "responses", "messages"}
     streaming = case in {"sse", "messages"}
@@ -349,6 +424,8 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
     values = yaml.safe_load((HERE / "controller/chat-values.yaml").read_text())
     if challenge:
         enable_challenge(values)
+        values["aiGateway"]["publicPassthrough"]["blockedHosts"] = ["blocked.example.org"]
+        values["external-subscription-providers"][0]["websocket"] = True
         values["aiGateway"]["copilotProxy"]["inferenceHosts"].append(INDIVIDUAL)
     if subscription:
         binding, = values["external-subscription-providers"]
@@ -363,7 +440,7 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
         binding, = values["external-subscription-providers"]
         binding["profiles"] = ["github-copilot-chat-v1"]
         binding["models"][0]["contentTracingEnabled"] = True
-    rendered = render("agentgateway", values, value_files=(LINT_VALUES,))
+    rendered = render(chart, values, value_files=(LINT_VALUES,))
     if subscription:
         access = resource(rendered, "ConfigMap", "agentgateway-access-catalog")
         published = yaml.safe_load(access["data"]["values.yaml"])["authKeycloak"]["agentgatewayPublishedRoles"]
@@ -418,17 +495,24 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             self.close_connection = True
 
         def do_GET(self):
+            body = b""
             if self.path == "/validate/proxy":
                 valid = not revoked and self.headers.get_all("proxy-authorization") == [PROXY_KEY]
                 self.send_response(200 if valid else 401)
                 self.send_header("x-request-id", self.headers["x-request-id"])
                 if valid:
                     self.send_header(HEADER, json.dumps(identity))
+                    if self.headers.get("x-neurwerk-ws-check") == "1":
+                        self.send_header("x-neurwerk-ws-proof", f"{int(datetime.now(UTC).timestamp()) + 600}." + "a" * 64)
             else:
                 reads.append((self.server.origin, self.path, sorted((k.lower(), v) for k, v in self.headers.items())))
                 self.send_response(200)
-            self.send_header("content-length", "0")
+                if self.server.origin != LOGIN:
+                    self.send_header("content-type", "application/json")
+                    body = DISCOVERY_BODY
+            self.send_header("content-length", str(len(body)))
             self.end_headers()
+            self.wfile.write(body)
 
         def do_POST(self):
             if self.path == "/validate/proxy":
@@ -534,12 +618,14 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                     yield reply
 
         projection = resource(rendered, "ConfigMap", PROCESSOR_NS + "-websocket")["data"]
+        if no_clients:
+            assert json.loads(projection["clients.json"])["clients"] == []
         settings = Settings() if case == "legacy" else Settings(
             client_profiles=ClientProfiles.model_validate_json(projection["clients.json"]),
             client_policy_revision=json.loads(projection["bindings.json"])["policy_revision"],
         )
-        processor = Processor(EngineClient(EngineSettings(base_url="https://engine.example.test"), session),
-                              settings)
+        engine = EngineClient(EngineSettings(base_url="https://engine.example.test"), session)
+        processor = Processor(engine, settings)
         server = grpc.aio.server()
         ext_proc_pb2_grpc.add_ExternalProcessorServicer_to_server(processor, server)
         processor_port = server.add_insecure_port("127.0.0.1:0")
@@ -559,6 +645,23 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             threading.Thread(target=listener.serve_forever, args=(.05,), daemon=True).start()
             stack.callback(listener.shutdown)
         if challenge:
+            bindings = tmp_path / "bindings.json"
+            bindings.write_text(projection["bindings.json"])
+            ws = WebSocketSettings(enabled=True, bindings_file=str(bindings), port=port(),
+                                   gateway_url=f"ws://127.0.0.1:{peer.server_port}")
+            listener = WebSocketListener(settings.model_copy(update={"websocket": ws}), engine,
+                                         DoclingClient(settings.docling), NoticePreferencesClient(settings.notice_preferences))
+            accepted = []
+            admit = listener.admission.accept
+
+            async def observe(request):
+                result = await admit(request)
+                accepted.append((result.envelope.request_context.upstream_authority, result.path, result.headers))
+                return result
+
+            monkeypatch.setattr(listener.admission, "accept", observe)
+            stack.push_async_callback(listener.close)
+            await listener.start()
             monkeypatch.setattr(forward_proxy, "_BRIDGE", f"http://127.0.0.1:{peer.server_port}/validate/proxy")
             policy = resource(rendered, "ConfigMap", "forward-proxy-policy")["data"]["destinations.json"]
             pool = await stack.enter_async_context(create_session(5, auto_decompress=False))
@@ -566,7 +669,7 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             stack.push_async_callback(proxy.close)
             await stack.enter_async_context(await asyncio.start_server(proxy.accept, "127.0.0.1", 3130))
         db = stack.enter_context(postgres(tmp_path))
-        localize_peers(manifests, tmp_path, peer.server_port, processor_port, origins)
+        localize_peers(manifests, tmp_path, peer.server_port, processor_port, origins, ws.port if challenge else 9001)
         inputs, listener = tmp_path / "input.yaml", tmp_path / "ads.addr"
         inputs.write_text(yaml.safe_dump_all(manifests))
         controller = stack.enter_context(process(tmp_path, "controller", [os.environ["COPILOT_TRANSLATOR"], "-test.run=^TestTranslate$"], {
@@ -619,21 +722,24 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
         await wait_for(accepting, proc)
         if challenge:
             await asyncio.to_thread(check_login, client_tls, reads)
-            assert server_names == [LOGIN]
+            assert server_names == [LOGIN, UNLISTED]
             server_names.clear()
 
             def public_events():
                 return [json.loads(line) for line in (tmp_path / "gateway.log").read_text().splitlines()
                         if line.startswith("{") and '"public_tunnel"' in line]
 
-            await wait_for(lambda: len(public_events()) >= 2, proc)
+            await wait_for(lambda: len(public_events()) >= 3, proc)
             events = public_events()
-            assert sorted(event["level"] for event in events) == ["error", "info"]
+            assert sorted(event["level"] for event in events) == ["error", "info", "info"]
+            assert [event.get("tls.sni") for event in events].count(LOGIN) == 2
             for event in events:
-                assert event["public_tunnel"] is True and event["tls.sni"] == LOGIN
+                assert event["public_tunnel"] is True and event.get("tls.sni") in (None, LOGIN)
                 assert not {"agentgateway.user", "agentgateway.session", "connection.id", "request.id",
                             "src.addr", "endpoint", "error", "reason"} & event.keys()
+            check_tunnel_logs(events)
             await asyncio.to_thread(check_discovery, client_tls, reads, identity)
+            await asyncio.to_thread(check_upgrade, client_tls, accepted)
             status, _ = await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN, origin=INDIVIDUAL)
             assert status == 404 and not reads and not calls and not scans
 
@@ -726,3 +832,11 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                                "sse" if streaming else "http")
         if challenge:
             await asyncio.to_thread(check_inner_authority, client_tls, reads)
+            await server.stop(0)
+
+            def unavailable():
+                with challenged_connection(client_tls, BUSINESS) as conn:
+                    conn.request("GET", "/models", headers={"Authorization": PROVIDER_TOKEN, **SDK})
+                    assert conn.getresponse().status >= 500 and not reads
+
+            await asyncio.to_thread(unavailable)

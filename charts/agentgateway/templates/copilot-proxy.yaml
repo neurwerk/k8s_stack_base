@@ -160,9 +160,6 @@ spec:
             (destination.port == 443 && cidr("127.0.0.1/32").containsIP(source.rawAddress)
             {{- if $.Values.aiGateway.publicPassthrough.enabled }}
             && (!has(destination.hostname) || destination.hostname.with(h,
-              {{- if $https.challenge }}
-              h in {{ $.Values.aiGateway.publicPassthrough.reviewedHosts | toJson }} &&
-              {{- end }}
               size(h) <= 253 && h.matches('^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$') &&
               !["localhost","local","internal","svc","home.arpa","arpa","onion","invalid","test"].exists(s, h.endsWith("." + s)) &&
               !(h in {{ include "infra-agentgateway.publicTunnelReservedHosts" . }})))

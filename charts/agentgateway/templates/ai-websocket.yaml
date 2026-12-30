@@ -80,7 +80,7 @@ spec:
 {{- $controls = append $controls "chatgpt-account-id" }}
 {{- else if $binding.copilot }}
 {{- $provider := include "infra-agentgateway.copilotProfile" $ | fromJson }}
-{{/* extProc validates discard-only client hints against the same profile as HTTP. */}}
+{{/* Only negotiated controls may reach the private provider route. */}}
 {{- $controls = $provider.websocketControls }}
 {{- $clientMetadata = $provider.clientRemovals }}
 {{- $discard = concat $discard $provider.discardHeaders }}
