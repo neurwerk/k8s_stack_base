@@ -29,7 +29,8 @@
 {{- $d := $p.discovery -}}
 {{- include "infra-agentgateway.profileFields" (dict "name" "Copilot discovery" "data" $d "fields" (list "signInPaths" "modelPaths" "subscriptionPaths" "apiVersionPattern" "discardHeaders" "subscriptionDiscardHeaders")) -}}
 {{- include "infra-agentgateway.versionPattern" $d.apiVersionPattern -}}
-{{- include "infra-agentgateway.profileList" (dict "name" "clients" "items" $p.clients "pattern" `^[a-z0-9][a-z0-9-]{0,47}$`) -}}
+{{- if not (kindIs "slice" $p.clients) }}{{ fail "clients must be a list" }}{{ end -}}
+{{- if $p.clients }}{{ include "infra-agentgateway.profileList" (dict "name" "clients" "items" $p.clients "pattern" `^[a-z0-9][a-z0-9-]{0,47}$`) }}{{ end -}}
 {{- $hosts := concat (list $p.signInHost) $p.subscriptionHosts $p.modelsOnlyHosts $p.reservedHosts -}}
 {{- include "infra-agentgateway.profileList" (dict "name" "provider origins" "items" $hosts "pattern" `^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$` "length" 253 "limit" 64) -}}
 {{- $inference := list -}}
@@ -55,30 +56,24 @@
 {{- end -}}
 {{- if $cfg.githubApiPassthrough -}}
 {{- if not .Values.aiGateway.proxy.challenge }}{{ fail "githubApiPassthrough requires proxy.challenge to verify the CONNECT destination" }}{{ end -}}
-{{- if not (and $hosts .Values.aiGateway.publicPassthrough.enabled (has $provider.signInHost .Values.aiGateway.publicPassthrough.reviewedHosts)) -}}
-{{- fail "githubApiPassthrough requires selected Copilot hosts and the exact sign-in host in publicPassthrough.reviewedHosts" -}}
+{{- if not (and $hosts .Values.aiGateway.publicPassthrough.enabled) -}}
+{{- fail "githubApiPassthrough requires selected Copilot hosts and publicPassthrough.enabled" -}}
 {{- end -}}
 {{- else if $hosts -}}
 {{- $hosts = prepend $hosts $provider.signInHost -}}
 {{- end -}}
 {{- $_ := set $provider "inspectionHosts" $hosts -}}
-{{- $ids := list -}}
 {{- $clients := list -}}
 {{- $remove := list -}}
 {{- range $name := $provider.clients -}}
 {{- $client := $.Files.Get (printf "catalog/clients/%s.yaml" $name) | fromYaml -}}
-{{- include "infra-agentgateway.profileFields" (dict "name" $name "data" $client "fields" (list "integrationIds" "editorVersionPattern" "pluginVersionPattern" "discardHeaders")) -}}
-{{- include "infra-agentgateway.profileList" (dict "name" "integrationIds" "items" $client.integrationIds "pattern" `^[a-z0-9][a-z0-9-]{0,47}$`) -}}
-{{- include "infra-agentgateway.versionPattern" $client.editorVersionPattern -}}
-{{- include "infra-agentgateway.versionPattern" $client.pluginVersionPattern -}}
-{{- include "infra-agentgateway.profileList" (dict "name" "client discardHeaders" "items" $client.discardHeaders "pattern" `^(x-[a-z0-9-]+|vscode-[a-z0-9-]+|editor-device-id)$`) -}}
-{{- $ids = concat $ids $client.integrationIds -}}
+{{- include "infra-agentgateway.profileFields" (dict "name" $name "data" $client "fields" (list "discardHeaders")) -}}
+{{- include "infra-agentgateway.profileList" (dict "name" "client discardHeaders" "items" $client.discardHeaders "pattern" `^(x-|vscode-|editor-)[a-z0-9-]+$`) -}}
 {{- $clients = append $clients $client -}}
 {{- $remove = concat $remove $client.discardHeaders -}}
 {{- end -}}
-{{- if ne (len $ids) (len (uniq $ids)) }}{{ fail "duplicate Copilot client integration ID" }}{{ end -}}
 {{- $discard := concat $provider.discardHeaders $provider.discovery.discardHeaders $provider.discovery.subscriptionDiscardHeaders (uniq $remove) -}}
-{{- include "infra-agentgateway.profileList" (dict "name" "discovery discardHeaders" "items" $discard "pattern" `^[a-z][a-z0-9-]*$` "limit" 48) -}}
+{{- include "infra-agentgateway.profileList" (dict "name" "discovery discardHeaders" "items" $discard "pattern" `^[a-z][a-z0-9-]*$` "limit" 128) -}}
 {{- range $discard -}}
 {{- if or (has . (list "authorization" "proxy-authorization" "x-api-key" "api-key" "x-goog-api-key" "authorization-neurwerk" "host" "cookie" "accept" "user-agent" "transfer-encoding" "editor-version" "editor-plugin-version" "copilot-integration-id" "x-github-api-version")) (hasPrefix "x-neurwerk-" .) (hasPrefix "x-agentgateway-" .) -}}
 {{- fail "discard-only metadata conflicts with a protected or negotiated header" -}}
@@ -91,20 +86,11 @@
 {{- get . "_copilotProfile" -}}
 {{- end -}}
 
-{{/* Select exactly one client by integration ID or by an unambiguous editor
-version. No hint grants credentials, a grant, a host or an operation. */}}
-{{- define "infra-agentgateway.discoveryClient" -}}
-{{ .clients | toJson }}.filter(c,
-  ("copilot-integration-id" in request.headers && request.headers["copilot-integration-id"] in c.integrationIds) ||
-  ("editor-version" in request.headers && request.headers["editor-version"].matches(c.editorVersionPattern))
-).with(matches, size(matches) == 0 ?
-  (!("editor-plugin-version" in request.headers) &&
-   request.headers.raw().all(h, !(h in {{ .clientRemovals | toJson }}))) :
-  (size(matches) == 1 &&
-   (!("copilot-integration-id" in request.headers) || request.headers["copilot-integration-id"] in matches[0].integrationIds) &&
-   (!("editor-version" in request.headers) || request.headers["editor-version"].matches(matches[0].editorVersionPattern)) &&
-   (!("editor-plugin-version" in request.headers) || request.headers["editor-plugin-version"].matches(matches[0].pluginVersionPattern)) &&
-   request.headers.raw().all(h, !(h in {{ .clientRemovals | toJson }}) || h in matches[0].discardHeaders)))
+{{/* Extra client metadata is accepted only on the way to extProc. Neither
+discovery nor a WebSocket provider connection forwards arbitrary extensions. */}}
+{{- define "infra-agentgateway.clientMetadata" -}}
+(h.matches("^(x-|editor-|copilot-|vscode-)[a-z0-9-]{1,64}$") &&
+ !h.startsWith("x-neurwerk-") && !h.startsWith("x-agentgateway-"))
 {{- end -}}
 
 {{- define "infra-agentgateway.copilotCredential" -}}

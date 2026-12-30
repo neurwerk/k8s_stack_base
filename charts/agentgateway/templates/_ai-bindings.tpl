@@ -79,13 +79,13 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- end -}}
 {{- if gt (len $entries) 256 }}{{ fail "provider configuration supports at most 256 aggregate entries" }}{{ end -}}
 {{- if and $entries (not $.Values.guardrails.llmPolicyEngine.enabled) }}{{ fail "model bindings require guardrails.llmPolicyEngine.enabled" }}{{ end -}}
+{{- if and $copilotProvider.inspectionHosts (not $.Values.guardrails.llmPolicyEngine.enabled) }}{{ fail "Copilot discovery requires guardrails.llmPolicyEngine.enabled" }}{{ end -}}
 {{- $ports := list (int $.Values.infraAgentgatewayWrapper.ports.service.http) 443 15000 15020 15021 -}}
 {{- if not (kindIs "bool" $cfg.proxy.challenge) }}{{ fail "aiGateway.proxy.challenge must be boolean" }}{{ end -}}
 {{- if $cfg.proxy.challenge -}}
 {{- if not (or $cfg.proxy.enabled $cfg.copilotProxy.enabled) }}{{ fail "proxy.challenge requires an enabled proxy listener" }}{{ end -}}
 {{- if or (has 3129 $ports) (has 3130 $ports) }}{{ fail "proxy.challenge requires free loopback ports 3129 and 3130" }}{{ end -}}
 {{- $ports = concat $ports (list 3129 3130) -}}
-{{- if and $cfg.publicPassthrough.enabled (empty $cfg.publicPassthrough.reviewedHosts) }}{{ fail "proxy.challenge requires an explicit reviewedHosts allowlist for public passthrough" }}{{ end -}}
 {{- end -}}
 {{- if and $cfg.copilotProxy.enabled $cfg.proxy.enabled (has (int $cfg.proxy.port) (list 3128 3129)) }}{{ fail "the HTTPS proxy backend port conflicts with a shared proxy listener" }}{{ end -}}
 {{- range $port := list $cfg.apiPort $cfg.proxy.port -}}

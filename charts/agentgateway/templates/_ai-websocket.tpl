@@ -60,7 +60,13 @@ size(metadata.neurwerk_identity.stripped_credential_headers) == 0 &&
 {{- else }}
 "authorization" in request.headers &&
 {{- end }}
-request.headers.raw().all(h, h in {{ .allowed | toJson }} && size(request.headers.raw()[h]) == 1)
+request.headers.raw().all(h, size(request.headers.raw()[h]) == 1 &&
+  {{- if .binding.copilot }}
+  (h == "authorization" || size(request.headers[h]) <= 512) &&
+  (h in {{ .allowed | toJson }} || {{ include "infra-agentgateway.clientMetadata" . }})
+  {{- else }}
+  h in {{ .allowed | toJson }}
+  {{- end }})
 {{- end -}}
 
 {{- define "infra-agentgateway.websocketResponse" -}}
