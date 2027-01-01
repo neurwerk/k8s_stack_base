@@ -52,6 +52,61 @@ assert(missing.studio_mcp == nil)
 """
         subprocess.run(["lua", "-"], input=fixture, text=True, check=True, capture_output=True)
 
+    def test_only_extproc_websocket_operations_supply_bounded_usage(self) -> None:
+        fixture = f"""
+dofile({json.dumps(str(CLASSIFIER))})
+local namespace = "monitor-agentgateway-extproc"
+local pod = namespace .. "-deployment-6c8b78f895-abcde"
+local event = {{
+    version = 1, id = "46b2bbcb-aa46-4e02-bc78-6eb50c340450",
+    occurred_at = "2026-12-19T14:00:00.123Z",
+    dimensions = {{
+        principal_id = "person", credential_id = "key-id", operation_id = "create",
+        transport = "websocket", requested_model = "alias", resolved_model = "upstream", model = "catalog",
+        request_id = "private", conversation_id = "private", tool = "unexpected", app_id = {{nested = true}},
+    }},
+    provider_outcome = "completed", validation = "accepted", delivery = "written",
+    usage_evidence = "validated", duration_ms = 25, input_tokens = 8, output_tokens = 2,
+    total_tokens = 10, cache_read_tokens = 0, cache_write_tokens = 1, reasoning_tokens = 1,
+    response = {{content = "private"}},
+}}
+local function project(ns, name, container, kind)
+    local record = {{
+        log = "unprojected private dimensions",
+        kubernetes = {{namespace_name = ns, pod_name = name, container_name = container}},
+        application = {{
+            event = kind, studio_websocket = event, studio_mcp = event,
+            kubernetes = {{namespace_name = namespace, pod_name = pod, container_name = "extproc"}},
+        }},
+    }}
+    application_error("kube.fixture", 123, record)
+    local _, _, output = opensearch_record("kube.fixture", 123, record)
+    assert(output.application == nil and output.studio_mcp == nil)
+    if output.studio_websocket then assert(output.log == "websocket_operation") end
+    return output.studio_websocket
+end
+local kind = "websocket_operation"
+assert(project("other", pod, "extproc", kind) == nil)
+assert(project(namespace, namespace .. "-other-abcde", "extproc", kind) == nil)
+assert(project(namespace, pod, "sidecar", kind) == nil)
+assert(project(namespace, pod, "extproc", kind .. "_debug") == nil)
+local usage = project(namespace, pod, "extproc", kind)
+assert(usage.id == event.id and usage.occurred_at == event.occurred_at and usage.version == 1)
+assert(usage.provider_outcome == "completed" and usage.validation == "accepted" and usage.delivery == "written")
+assert(usage.usage_evidence == "validated" and usage.duration_ms == 25 and usage.response == nil)
+assert(usage.input_tokens == 8 and usage.output_tokens == 2 and usage.total_tokens == 10)
+assert(usage.cache_read_tokens == 0 and usage.cache_write_tokens == 1 and usage.reasoning_tokens == 1)
+local dims = usage.dimensions
+assert(dims.principal_id == "person" and dims.credential_id == "key-id" and dims.transport == "websocket")
+assert(dims.model == "catalog" and dims.requested_model == "alias" and dims.resolved_model == "upstream")
+assert(dims.operation_id == "create" and dims.request_id == nil and dims.conversation_id == nil)
+assert(dims.app_id == nil and dims.tool == nil)
+event.input_tokens, event.output_tokens, event.total_tokens = -1, 0.5, {{nested = true}}
+usage = project(namespace, pod, "extproc", kind)
+assert(usage.input_tokens == nil and usage.output_tokens == nil and usage.total_tokens == nil)
+"""
+        subprocess.run(["lua", "-"], input=fixture, text=True, check=True, capture_output=True)
+
     def test_empty_error_fields_do_not_classify_success_or_hide_failure(self) -> None:
         fixture = f"""
 dofile({json.dumps(str(CLASSIFIER))})

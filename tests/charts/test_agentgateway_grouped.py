@@ -1404,6 +1404,46 @@ class CredentialModeTests(unittest.TestCase):
         result = program.evaluate({key: json_to_cel(value) for key, value in context.items()})
         return json.loads(json.dumps(result, cls=CELJSONEncoder))
 
+    def test_private_websocket_skips_sampling_and_rejects_supplied_trace_headers(self):
+        values = binding_values()
+        values["external-api-providers"][0]["websocket"] = True
+        rendered = render("agentgateway", values)
+        gateway = resource(rendered, "AgentgatewayParameters", "infra-agentgateway-parameters")["spec"]["rawConfig"]
+        defaults = gateway["config"]["tracing"]
+        self.assertIs(defaults["randomSampling"], True)
+        listener = resource(rendered, "AgentgatewayPolicy", "ws-upstream-default-deny")["spec"]
+        self.assertEqual(listener["targetRefs"], [{"group": "gateway.networking.k8s.io", "kind": "Gateway",
+                                                  "name": "infra-agentgateway-gateway", "sectionName": "ws-upstream"}])
+        tracing = listener["frontend"]["tracing"]
+        self.assertEqual((tracing["url"], tracing["protocol"]), (defaults["otlpEndpoint"], defaults["otlpProtocol"].upper()))
+        # AgentGateway selects one sampler before the route's header allowlist runs.
+        for sampler in ("randomSampling", "clientSampling", "parentNotSampled"):
+            self.assertIs(self.value(tracing[sampler], {}), False, sampler)
+
+        peer = {"subjectCn": "monitor-agentgateway-extproc"}
+        trace = "00-" + "a" * 32 + "-" + "b" * 16 + "-01"
+        for name, headers in [
+            ("ws-key-refresh", {"content-type": "application/json", "content-length": "2"}),
+            ("ws-out-openai-override", {"upgrade": "websocket", "connection": "Upgrade", "sec-websocket-version": "13",
+                                        "sec-websocket-key": "a" * 22 + "==", "authorization": "Bearer synthetic"}),
+        ]:
+            match, = resource(rendered, "HTTPRoute", name)["spec"]["rules"][0]["matches"]
+            path = match["path"]["value"]
+            request = {"method": match["method"], "path": path, "pathAndQuery": path, "headers": headers}
+            traffic = resource(rendered, "AgentgatewayPolicy", name)["spec"]["traffic"]
+            expression, = traffic["authorization"]["policy"]["matchExpressions"]
+            self.assertTrue(self.value(expression, {"source": peer, "request": request}), name)
+            for other in ({"subjectCn": "other"}, {**peer, "connectHeaders": {"host": "other"}}):
+                self.assertFalse(self.value(expression, {"source": other, "request": request}), name)
+            for extra in [
+                {"traceparent": trace}, {"traceparent": [trace, trace]}, {"traceparent": trace.upper()},
+                {"traceparent": trace.replace("a", "0")}, {"traceparent": trace.replace("b", "0")},
+                {"traceparent": trace[:-1] + "0"}, {"traceparent": trace, "cookie": "invalid"},
+                {"tracestate": "test=1"}, {"proxy-authorization": "invalid"},
+            ]:
+                context = {"source": peer, "request": dict(request, headers=headers | extra)}
+                self.assertFalse(self.value(expression, context), (name, extra))
+
     def test_websocket_proof_comes_only_from_bridge_on_api_and_inspected_upgrades(self):
         values = binding_values()
         values["external-api-providers"][0]["websocket"] = True

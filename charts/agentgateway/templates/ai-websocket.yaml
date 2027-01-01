@@ -22,6 +22,20 @@ metadata: {name: ws-upstream-default-deny, namespace: infra-agentgateway}
 spec:
   targetRefs:
     - {group: gateway.networking.k8s.io, kind: Gateway, name: infra-agentgateway-gateway, sectionName: ws-upstream}
+  {{- with .Values.infraAgentgatewayWrapper.tracing }}
+  {{- /* AgentGateway 1.8 inserts traceparent before the private header checks.
+        The listener override requires a collector URL even with sampling off. */}}
+  {{- $endpoint := trimPrefix "grpc://" .otlpEndpoint }}
+  {{- if not (contains "://" $endpoint) }}{{ $endpoint = printf "http://%s" $endpoint }}{{ end }}
+  {{- $collector := urlParse $endpoint }}
+  frontend:
+    tracing:
+      url: {{ printf "%s://%s" $collector.scheme $collector.host | quote }}
+      protocol: {{ .otlpProtocol | upper | quote }}
+      randomSampling: "false"
+      clientSampling: "false"
+      parentNotSampled: "false"
+  {{- end }}
   traffic:
     phase: PostRouting
     authorization:

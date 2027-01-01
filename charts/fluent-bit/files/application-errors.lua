@@ -202,45 +202,91 @@ function application_error(tag, timestamp, record)
     return 2, timestamp, record
 end
 
--- All applications share daily indices. Never dynamically map their JSON keys:
--- e.g. ts may be epoch seconds or an ISO timestamp, time may be a duration, and
--- error may be text or an object. Keep the complete original text searchable in
--- log; structured fields are used above for classification, not indexed as fields.
-function opensearch_record(tag, timestamp, record)
-    local result = {log = type(record.log) == "string" and record.log or ""}
-    -- Only the gateway can supply this bounded, metadata-only usage envelope.
-    -- Preserve its UUID across delivery retries; never index tool payloads.
-    local application = record.application
-    local kubernetes = record.kubernetes
-    if type(kubernetes) == "table"
-        and kubernetes.namespace_name == "infra-agentgateway"
-        and type(kubernetes.pod_name) == "string"
-        and string.match(kubernetes.pod_name, "^infra%-agentgateway%-gateway%-")
-        and kubernetes.container_name == "agentgateway"
-        and type(application) == "table"
-        and type(application.studio_mcp) == "table" then
-        local event = application.studio_mcp
-        local dimensions = {}
-        if type(event.dimensions) == "table" then
-            for _, key in ipairs({"server", "tool", "principal_id", "app_id",
-                "credential_id", "credential_kind", "entry_mode", "policy_revision",
-                "destination_kind", "destination_id", "provider_id", "binding_id",
-                "protocol_profile", "operation_id", "provider_credential_source",
-                "billing_classification"}) do
+local usage_dimensions = {
+    "principal_id", "app_id", "credential_id", "credential_kind", "entry_mode",
+    "policy_revision", "destination_kind", "destination_id", "provider_id", "binding_id",
+    "protocol_profile", "operation_id", "provider_credential_source", "billing_classification",
+}
+
+-- Preserve the producer's UUID across retries. Only project named string dimensions.
+local function usage_envelope(event, extra_dimensions)
+    local dimensions = {}
+    if type(event.dimensions) == "table" then
+        for _, fields in ipairs({usage_dimensions, extra_dimensions}) do
+            for _, key in ipairs(fields) do
                 if type(event.dimensions[key]) == "string" then
                     dimensions[key] = event.dimensions[key]
                 end
             end
         end
-        result.studio_mcp = {
-            version = event.version, id = event.id,
-            occurred_at = event.occurred_at, dimensions = dimensions,
-        }
+    end
+    return {
+        version = event.version, id = event.id,
+        occurred_at = event.occurred_at, dimensions = dimensions,
+    }
+end
+
+local websocket_outcomes = {
+    provider_outcome = {completed = true, incomplete = true, failed = true, unknown = true},
+    validation = {accepted = true, rejected = true, unknown = true},
+    delivery = {written = true, partial = true, withheld = true, unknown = true},
+    usage_evidence = {validated = true, unavailable = true},
+}
+
+local function nonnegative_integer(value)
+    return type(value) == "number" and value >= 0 and value < 2 ^ 53 and value % 1 == 0
+end
+
+local function websocket_usage(event)
+    if type(event) ~= "table" or event.version ~= 1
+        or type(event.id) ~= "string" or type(event.occurred_at) ~= "string"
+        or type(event.dimensions) ~= "table" or event.dimensions.transport ~= "websocket"
+        or not nonnegative_integer(event.duration_ms) then
+        return nil
+    end
+    local usage = usage_envelope(event, {"requested_model", "resolved_model", "model", "transport"})
+    for key, allowed in pairs(websocket_outcomes) do
+        if not allowed[event[key]] then
+            return nil
+        end
+        usage[key] = event[key]
+    end
+    usage.duration_ms = event.duration_ms
+    for _, key in ipairs({"input_tokens", "output_tokens", "total_tokens",
+        "cache_read_tokens", "cache_write_tokens", "reasoning_tokens"}) do
+        if nonnegative_integer(event[key]) then
+            usage[key] = event[key]
+        end
+    end
+    return usage
+end
+
+-- All applications share daily indices. Never dynamically map their JSON keys:
+-- e.g. ts may be epoch seconds or an ISO timestamp, time may be a duration, and
+-- error may be text or an object. Keep the complete original text searchable in log.
+function opensearch_record(tag, timestamp, record)
+    local result = {log = type(record.log) == "string" and record.log or ""}
+    local application = record.application
+    local metadata = record.kubernetes
+    if type(metadata) == "table" and type(metadata.pod_name) == "string"
+        and type(application) == "table" then
+        if metadata.namespace_name == "infra-agentgateway"
+            and metadata.pod_name:match("^infra%-agentgateway%-gateway%-")
+            and metadata.container_name == "agentgateway"
+            and type(application.studio_mcp) == "table" then
+            result.studio_mcp = usage_envelope(application.studio_mcp, {"server", "tool"})
+        elseif metadata.namespace_name == "monitor-agentgateway-extproc"
+            and metadata.pod_name:match("^monitor%-agentgateway%-extproc%-deployment%-")
+            and metadata.container_name == "extproc"
+            and application.event == "websocket_operation" then
+            -- Do not also index a free-text copy of the accounting dimensions.
+            result.log = "websocket_operation"
+            result.studio_websocket = websocket_usage(application.studio_websocket)
+        end
     end
     if type(record.stream) == "string" then
         result.stream = record.stream
     end
-    local metadata = record.kubernetes
     if type(metadata) == "table" then
         local safe = {}
         for _, key in ipairs({"namespace_name", "pod_name", "container_name",
