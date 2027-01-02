@@ -324,6 +324,120 @@ class GroupedGatewayTests(unittest.TestCase):
                 for direction, port in [("ingress", 9001), ("egress", 8083)]:
                     self.assertEqual(port in {p["port"] for r in policy[direction] for p in r.get("ports", [])}, enabled)
 
+    def test_copilot_inline_requires_its_own_inspected_engine(self):
+        fixtures = ROOT / "tests/live/agentgateway/controller"
+        values = yaml.safe_load((fixtures / "chat-values.yaml").read_text())
+        gateway = values["aiGateway"]
+        gateway["proxy"]["challenge"] = True
+        gateway["publicPassthrough"] = {"enabled": True}
+        values["infraAgentgatewayWrapper"] = {"forwardProxy": {"image": CHALLENGE_IMAGE}}
+        roles = values["authKeycloak"]["agentgatewayClientRoles"]
+        chat, = values["external-subscription-providers"]
+        chat["models"].append({"name": "remote/github/copilot/subscription"})
+        chat["websocket"] = True
+        roles.append("model:remote/github/copilot/subscription:invoke")
+        host = "proxy.business.githubcopilot.com"
+        path = "/v1/engines/gpt-41-copilot/completions"
+        profile = "github-copilot-inline-v1"
+        grant = "model:remote/github/copilot/gpt-41-copilot:invoke"
+
+        def tunnels(result):
+            return json.loads(resource(result, "ConfigMap", "forward-proxy-policy")["data"]["destinations.json"])
+
+        before = render("agentgateway", values)
+        self.assertIn(host, tunnels(before)["publicExcept"])
+        self.assertNotIn(host, tunnels(before)["inspect"])
+        self.assertNotIn(profile, before.stdout)
+        ordinary = chat["models"][0]
+        chat["models"][0] = ordinary | {"upstreamModel": "gpt-41-copilot"}
+        self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
+        roles.append(grant)
+        chat["models"][0] = ordinary | {"name": "remote/github/copilot/gpt-41-copilot"}
+        with self.subTest("reverse alias"):
+            self.assertIn("Copilot inline engines require their own binding",
+                          render("agentgateway", values, check=False).stderr)
+        chat["models"][0] = ordinary
+        gateway["copilotProxy"]["inferenceHosts"].append(host)
+        self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
+        inline = yaml.safe_load((fixtures / "inline-binding.yaml").read_text())
+        values["external-subscription-providers"].append(inline)
+
+        result = render("agentgateway", values)
+        policy = tunnels(result)
+        self.assertIn(host, policy["inspect"])
+        self.assertIn(host, policy["publicExcept"])
+        self.assertNotIn("proxy.individual.githubcopilot.com", policy["inspect"])
+        routes = [d["spec"] for d in documents(result)
+                  if d["kind"] == "HTTPRoute" and d["spec"].get("hostnames") == [host]]
+        self.assertEqual(len(routes), 2)
+        matches = [m for r in routes for rule in r["rules"] for m in rule["matches"]]
+        self.assertCountEqual(matches, [{"method": verb, "path": {"type": "Exact", "value": exact}}
+                                        for verb, exact in [("GET", "/models"), ("POST", path)]])
+        post, = [r["rules"][0] for r in routes if r["rules"][0]["matches"][0]["method"] == "POST"]
+        backend = resource(result, "AgentgatewayBackend", post["backendRefs"][0]["name"])["spec"]
+        self.assertEqual(backend["policies"]["tls"], {"sni": host, "verifySubjectAltNames": [host]})
+        self.assertEqual(backend["policies"]["ai"]["routes"], {path: "Detect"})
+        config = catalog(result)
+        self.assertNotEqual(config["policy_revision"], catalog(before)["policy_revision"])
+        chat_owner, inline_owner = config["external-subscription-providers"]
+        self.assertEqual(inline_owner["routes"], chat_owner["routes"])
+        model, = inline_owner["destinations"]
+        self.assertEqual(model["profile_ids"], [profile])
+        self.assertEqual(model["required_permissions"], ["llm:invoke", grant])
+        self.assertEqual(model["credential_modes"], [{"source": "override", "required_permissions": []}])
+        access = resource(result, "ConfigMap", "agentgateway-access-catalog")
+        auto_grants = yaml.safe_load(access["data"]["values.yaml"])["authKeycloak"]["agentgatewayPublishedRoles"]["llm"]
+        with self.subTest("explicit grants only"):
+            self.assertIn("model:remote/github/copilot/gpt-5-mini:invoke", auto_grants)
+            self.assertNotIn(grant, auto_grants)
+        dynamic = [d["spec"]["policies"]["authorization"]["policy"]["matchExpressions"][0]
+                   for d in documents(result) if d["kind"] == "AgentgatewayModel"
+                   and d["spec"]["visibility"] == "Internal" and "c.resolved_model.matches" in str(d)]
+        with self.subTest("no suggestion fallback"):
+            self.assertTrue(dynamic)
+            for expression in dynamic:
+                self.assertIn('"copilot-nes-oct"', expression)
+                self.assertIn('"gpt-41-copilot"', expression)
+        data = resource(result, "ConfigMap", "monitor-agentgateway-extproc-websocket")["data"]
+        self.assertEqual(json.loads(data["clients.json"])["policyRevision"], config["policy_revision"])
+        self.assertEqual(set(json.loads(data["bindings.json"])["bindings"]), {"copilot-chat:api.githubcopilot.com"})
+        self.assertIn(config["policy_revision"], json.dumps(backend["policies"]["authorization"]))
+
+        attachments = {"images": {"mode": "block"}}
+        values["self-hosted-api-providers"] = binding_values()["self-hosted-api-providers"]
+        roles.append("model:local-chat:invoke")
+        for change, reason in [
+            ({"attachments": attachments}, "Copilot inline is text-only"),
+            ({"models": [inline["models"][0] | {"attachments": attachments}]}, "Copilot inline is text-only"),
+            ({"models": [inline["models"][0] | {"supportsImages": True}]}, "Copilot inline is text-only"),
+            ({"models": [inline["models"][0] | {"profiles": ["github-copilot-chat-v1"]}]},
+             "unsupported fixed Copilot model profile"),
+            ({"provider": "OpenAI"}, "Copilot requires its inspected route"),
+            ({"catalogModels": ["missing"]}, "unknown catalog model"),
+            ({"localReroute": "local-chat"}, "localReroute requires a global binding"),
+        ]:
+            with self.subTest(change=change):
+                values["external-subscription-providers"][-1] = inline | change
+                self.assertIn(reason, render("agentgateway", values, check=False).stderr)
+        values["self-hosted-api-providers"] = []
+        roles.remove("model:local-chat:invoke")
+        for change in ({"enabled": False}, {"websocket": True}, {"upstreamURL": chat["upstreamURL"]},
+                       {"profiles": ["github-copilot-chat-v1"]}, {"profiles": [profile, "github-copilot-chat-v1"]},
+                       {"models": chat["models"]}, {"models": inline["models"] + chat["models"][:1]},
+                       {"credentialSources": ["global"]}, *(
+                           {"models": [inline["models"][0] | update]} for update in (
+                               {"upstreamModel": "other"}, {"name": "other"}, {"contentTracingEnabled": True},
+                               {"piiMode": "disabled"}, {"piiMode": "observe"}))):
+            with self.subTest(change=change):
+                values["external-subscription-providers"][-1] = inline | change
+                self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
+        values["external-subscription-providers"][-1] = inline
+        roles.remove(grant)
+        self.assertIn("requires declared AgentGateway role", render("agentgateway", values, check=False).stderr)
+        roles.append(grant)
+        gateway["proxy"]["challenge"] = False
+        self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
+
     def test_copilot_websocket_pins_each_opted_in_origin(self):
         values = yaml.safe_load((ROOT / "tests/live/agentgateway/controller/chat-values.yaml").read_text())
         binding, = values["external-subscription-providers"]

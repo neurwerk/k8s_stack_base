@@ -143,7 +143,11 @@ spec:
           {{- end }}
           has(metadata.neurwerk_admission) && metadata.neurwerk_admission.provider_id == "github-copilot" &&
           metadata.neurwerk_admission.protocol_profile in {{ $copilotProfiles | uniq | toJson }} &&
-          has(proxy.upstreamDuration) && !has(proxy.error) &&
+          ((has(proxy.upstreamDuration) && !has(proxy.error))
+          {{- with include "infra-agentgateway.inlineDisconnect" . }}
+          || ({{ . | nindent 12 }})
+          {{- end }}
+          ) &&
           ({{ $scanned }})
         remove: {{ include "infra-agentgateway.proxyRemovals" "log" }}
         {{- if $inspectedBindings }}

@@ -7,13 +7,14 @@
 {{- range $host := $provider.inspectionHosts }}
 {{- $native := has $host $provider.subscriptionHosts }}
 {{- $signIn := eq $host $provider.signInHost }}
-{{- if not (or $native $signIn (has $host $provider.modelsOnlyHosts)) }}{{ fail "unsupported Copilot discovery host" }}{{ end }}
+{{- $inline := eq $host $provider.inline.host }}
+{{- if not (or $native $signIn $inline (has $host $provider.modelsOnlyHosts)) }}{{ fail "unsupported Copilot discovery host" }}{{ end }}
 {{- $section := replace "." "-" $host }}
 {{- $name := printf "copilot-read-%s" $section }}
 {{- $paths := ternary $discovery.signInPaths $discovery.modelPaths $signIn }}
 {{- if $native }}{{ $paths = concat $paths $discovery.subscriptionPaths }}{{ end }}
 {{- $admission := dict "root" $ "entry" (dict "mode" "forward_proxy") "binding" (dict "id" "copilot-forward-proxy") }}
-{{- $metadata := ternary $subscription $provider.clientRemovals $native }}
+{{- $metadata := ternary $subscription $provider.clientRemovals (or $native $inline) }}
 {{- $accepted := concat $backendStrip (list "host" "authorization" "accept" "user-agent" "x-github-api-version" "editor-version" "editor-plugin-version" "copilot-integration-id") }}
 ---
 apiVersion: gateway.networking.k8s.io/v1

@@ -1,4 +1,11 @@
 # Adapter IDs are part of the extProc contract, not user-defined code or CEL.
+github-copilot-inline-v1:
+  providers: [Copilot]
+  credentialHeader: authorization
+  revision: "1"
+  path: "/v1/engines/{model}/completions"
+  operations: [{id: create, support: unknown, restoration_scope: request, limitations: ["Streaming text completions only."]}]
+  limitations: ["Requires the fixed engine grant, caller credentials and enforced inspection."]
 github-copilot-messages-v1:
   providers: [Copilot]
   credentialHeader: authorization

@@ -29,9 +29,17 @@ spec:
     - name: models
       matches:
         - method: POST
+          {{- if $binding.inline }}
+          path: {type: Exact, value: {{ first (first $binding.operations).paths | quote }}}
+          {{- else }}
           path: {type: PathPrefix, value: {{ $entry.prefix | quote }}}
+          {{- end }}
       backendRefs:
+        {{- if $binding.inline }}
+        - {group: agentgateway.dev, kind: AgentgatewayBackend, name: ai-{{ $binding.id }}-inline}
+        {{- else }}
         - {group: agentgateway.dev, kind: AgentgatewayModel, name: "*"}
+        {{- end }}
 ---
 apiVersion: agentgateway.dev/v1alpha1
 kind: AgentgatewayPolicy
@@ -127,6 +135,7 @@ spec:
 {{/* Google selects by URL before consulting body.model. Its unique upstream-name
 alias needs the same exact virtual route; it is not a second catalog destination. */}}
 {{- if eq $binding.provider "Gemini" }}{{ $matches = list $model.name $model.upstreamModel | uniq }}{{ end }}
+{{- if not $binding.inline }}
 {{- range $match := $matches }}
 ---
 apiVersion: agentgateway.dev/v1alpha1
@@ -159,9 +168,32 @@ spec:
             name: {{ $name }}-{{ $source }}
         {{- end }}
 {{- end }}
+{{- end }}
 {{- range $source := $model.configuredCredentialSources }}
 ---
 apiVersion: agentgateway.dev/v1alpha1
+{{- if $binding.inline }}
+kind: AgentgatewayBackend
+metadata:
+  name: ai-{{ $binding.id }}-inline
+  namespace: infra-agentgateway
+  labels:
+    {{- include "infra-agentgateway.aiLabels" $ | nindent 4 }}
+spec:
+  # The engine is in the URL. Detect observes native usage without adding
+  # body.model or applying the managed Chat provider's header rewrites.
+  ai:
+    provider:
+      host: {{ $origin | quote }}
+      port: 443
+      custom:
+        providerOverride: copilot
+        formats: [{type: Completions}]
+  policies:
+    tls: {sni: {{ $origin | quote }}, verifySubjectAltNames: [{{ $origin | quote }}]}
+    ai:
+      routes: { {{ first (first $binding.operations).paths | quote }}: Detect }
+{{- else }}
 kind: AgentgatewayModel
 metadata:
   name: {{ $name }}-{{ $source }}
@@ -186,6 +218,7 @@ spec:
     formats: [{type: Completions}]
   {{- end }}
   policies:
+    {{- end }}
     {{- if $binding.copilot }}
     auth: {passthrough: {}}
     {{- end }}
@@ -202,7 +235,8 @@ spec:
         matchExpressions:
           - >-
             {{- if $dynamic }}
-            {{- $reserved := list }}
+            {{- $provider := include "infra-agentgateway.copilotProfile" $ | fromJson }}
+            {{- $reserved := list $provider.inline.engine $provider.nextEditModel }}
             {{- range $binding.models }}
             {{- if ne .name $model.name }}
             {{- $reserved = append $reserved .upstreamModel }}
@@ -240,6 +274,7 @@ spec:
             {{- if eq $source "global" }}
             && {{ printf "provider:%s:global-use" $binding.providerId | toJson }} in metadata.neurwerk_admission.permissions
             {{- end }}
+    {{- if not $binding.inline }}
     transformations:
       - field: model
         {{- if $dynamic }}
@@ -247,6 +282,7 @@ spec:
         {{- else }}
         expression: {{ $model.upstreamModel | toJson | squote }}
         {{- end }}
+    {{- end }}
 {{- end }}
 {{- if and $binding.localReroute (has "global" $model.configuredCredentialSources) }}
 {{- $target := $binding.localRerouteBackend }}

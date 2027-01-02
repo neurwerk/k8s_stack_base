@@ -192,7 +192,7 @@
             "hostIP": {"type": "string", "maxLength": 15},
             "nodeName": {"type": "string", "maxLength": 63, "pattern": "^$|^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$"},
             "allowedSourceCIDRs": {"type": "array", "uniqueItems": true, "maxItems": 64, "items": {"type": "string", "maxLength": 18}},
-            "inferenceHosts": {"type": "array", "uniqueItems": true, "items": {"enum": ["api.githubcopilot.com", "api.business.githubcopilot.com", "api.individual.githubcopilot.com"]}}
+            "inferenceHosts": {"type": "array", "uniqueItems": true, "items": {"enum": ["api.githubcopilot.com", "api.business.githubcopilot.com", "api.individual.githubcopilot.com", "proxy.business.githubcopilot.com"]}}
           }
         },
         "selfHosted": {

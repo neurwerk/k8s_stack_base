@@ -2,6 +2,27 @@
 has(metadata.neurwerk_identity) && has(metadata.neurwerk_identity.{{ . }}) ? metadata.neurwerk_identity.{{ . }} : has(metadata.neurwerk_admission) && has(metadata.neurwerk_admission.{{ . }}) ? metadata.neurwerk_admission.{{ . }} : null
 {{- end -}}
 
+{{/* v1.8 starts outbound processing before DNS/TLS. This is an attempt, not
+proof of a provider write. Native storage persists error text independently
+of field removals, so match the exact gateway-generated error as well. */}}
+{{- define "infra-agentgateway.inlineDisconnect" -}}
+{{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray -}}
+{{- if $binding.inline -}}
+{{- $model := first $binding.models -}}
+metadata.neurwerk_admission.protocol_profile == "github-copilot-inline-v1" &&
+metadata.neurwerk_admission.binding_id == {{ $binding.id | toJson }} &&
+metadata.neurwerk_admission.principal_id == extauthz.principal_id &&
+metadata.neurwerk_admission.credential_id == extauthz.credential_id &&
+backend.protocol == "llm" && has(proxy.requestProcessingDuration) && !has(proxy.upstreamDuration) &&
+has(proxy.error) && proxy.error.reason == "DownstreamDisconnect" &&
+proxy.error.message == "client disconnected before response" &&
+extproc["neurwerk.request_context"].with(c,
+  c.destination_id == {{ $model.name | toJson }} && c.requested_model == {{ $model.upstreamModel | toJson }} &&
+  c.resolved_model == {{ $model.upstreamModel | toJson }})
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "infra-agentgateway.aiTelemetry" -}}
 {{- $fields := dict -}}
 {{- $ignored := `has(metadata.neurwerk_identity.stripped_credential_headers) ? metadata.neurwerk_identity.stripped_credential_headers : ["authorization", "authorization-neurwerk", "proxy-authorization", "x-neurwerk-authorization", "x-neurwerk-credential-mode", "x-api-key", "x-goog-api-key", "api-key"].filter(h, h in request.headers && (h in ["x-neurwerk-authorization", "x-neurwerk-credential-mode"] || size(request.headers.raw()[h]) != 1 || request.headers[h].contains(",")))` -}}
@@ -47,7 +68,13 @@ has(metadata.neurwerk_identity) && has(metadata.neurwerk_identity.{{ . }}) ? met
 {{- end -}}
 {{/* A selected target is not proof of an outbound attempt. Missing timing is unknown,
 including immediate extProc rejections. HTTP 200 does not prove final stream success. */}}
-{{- $_ := set $fields "neurwerk.dispatch_attempted" `has(metadata.neurwerk_admission) && has(proxy.upstreamDuration) ? true : null` -}}
+{{- $attempt := "has(proxy.upstreamDuration)" -}}
+{{- if .Values.aiGateway.enabled -}}
+{{- with include "infra-agentgateway.inlineDisconnect" . -}}
+{{- $attempt = printf "(%s || (%s))" $attempt . -}}
+{{- end -}}
+{{- end -}}
+{{- $_ := set $fields "neurwerk.dispatch_attempted" (printf `has(metadata.neurwerk_admission) && %s ? true : null` $attempt) -}}
 {{- $_ := set $fields "neurwerk.request_outcome" `!has(metadata.neurwerk_admission) ? "unknown" : has(proxy.error) ? "gateway_error" : default(response.code >= 400 && response.code <= 599, false) ? "http_error" : "unknown"` -}}
 {{/* Known native reported accounting, independent of final delivery success.
 Native 1.6.0 may default missing Chat/Gemini counters to zero: these flags do
