@@ -1,0 +1,12 @@
+id: copilot-inline
+enabled: true
+provider: Copilot
+providerId: github-copilot
+upstreamURL: https://proxy.business.githubcopilot.com
+profiles: [github-copilot-inline-v1]
+routes:
+  copilot: {enabled: true}
+  api: {enabled: false}
+  inspected: {enabled: false}
+credentialSources: [override]
+models: [{name: remote/github/copilot/gpt-41-copilot, upstreamModel: gpt-41-copilot}]

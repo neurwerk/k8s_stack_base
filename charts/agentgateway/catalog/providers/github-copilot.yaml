@@ -1,13 +1,17 @@
-# Discovery and transport only. Inference operations come from ai-profiles.yaml.
+# Approved origins and discovery. Inference operations come from ai-profiles.yaml.
 signInHost: api.github.com
 subscriptionHosts:
   - api.githubcopilot.com
   - api.business.githubcopilot.com
 modelsOnlyHosts: [api.individual.githubcopilot.com]
+inline:
+  host: proxy.business.githubcopilot.com
+  engine: gpt-41-copilot
+# Requires an explicit binding. Never use the open-ended conversation grant.
+nextEditModel: copilot-nes-oct
 reservedHosts:
   - api.enterprise.githubcopilot.com
   - copilot-proxy.githubusercontent.com
-  - proxy.business.githubcopilot.com
   - proxy.individual.githubcopilot.com
 clients: [visual-studio, vscode]
 discardHeaders: [traceparent, tracestate, baggage]

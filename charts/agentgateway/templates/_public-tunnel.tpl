@@ -9,7 +9,7 @@
 {{- $mcp := index .Values "mcp-servers" -}}
 {{- $hosts := concat $provider.inspectionHosts $provider.subscriptionHosts $provider.modelsOnlyHosts $provider.reservedHosts $mcp.approvedHosts (list
   "api.openai.com" "chatgpt.com" "api.anthropic.com" "generativelanguage.googleapis.com" "openrouter.ai" "api.deepseek.com"
-  .Values.aiGateway.copilotProxy.hostname .Values.aiGateway.proxy.hostname .Values.infraAgentgatewayWrapper.hostname) -}}
+  $provider.inline.host .Values.aiGateway.copilotProxy.hostname .Values.aiGateway.proxy.hostname .Values.infraAgentgatewayWrapper.hostname) -}}
 {{- if not .Values.aiGateway.copilotProxy.githubApiPassthrough }}{{ $hosts = append $hosts $provider.signInHost }}{{ end -}}
 {{- range $group := list "external-api-providers" "external-subscription-providers" "self-hosted-api-providers" -}}
 {{- range index $.Values $group -}}

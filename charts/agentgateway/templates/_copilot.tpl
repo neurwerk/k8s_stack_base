@@ -25,13 +25,15 @@
 
 {{- define "infra-agentgateway.validateCopilotProvider" -}}
 {{- $p := .provider -}}
-{{- include "infra-agentgateway.profileFields" (dict "name" "Copilot provider" "data" $p "fields" (list "signInHost" "subscriptionHosts" "modelsOnlyHosts" "reservedHosts" "clients" "discardHeaders" "discovery" "websocketControls")) -}}
+{{- include "infra-agentgateway.profileFields" (dict "name" "Copilot provider" "data" $p "fields" (list "signInHost" "subscriptionHosts" "modelsOnlyHosts" "inline" "nextEditModel" "reservedHosts" "clients" "discardHeaders" "discovery" "websocketControls")) -}}
+{{- include "infra-agentgateway.profileFields" (dict "name" "Copilot inline" "data" $p.inline "fields" (list "host" "engine")) -}}
+{{- include "infra-agentgateway.profileList" (dict "name" "Copilot suggestion models" "items" (list $p.inline.engine $p.nextEditModel) "pattern" `^[A-Za-z0-9][A-Za-z0-9._-]*$` "length" 104) -}}
 {{- $d := $p.discovery -}}
 {{- include "infra-agentgateway.profileFields" (dict "name" "Copilot discovery" "data" $d "fields" (list "signInPaths" "modelPaths" "subscriptionPaths" "apiVersionPattern" "discardHeaders" "subscriptionDiscardHeaders")) -}}
 {{- include "infra-agentgateway.versionPattern" $d.apiVersionPattern -}}
 {{- if not (kindIs "slice" $p.clients) }}{{ fail "clients must be a list" }}{{ end -}}
 {{- if $p.clients }}{{ include "infra-agentgateway.profileList" (dict "name" "clients" "items" $p.clients "pattern" `^[a-z0-9][a-z0-9-]{0,47}$`) }}{{ end -}}
-{{- $hosts := concat (list $p.signInHost) $p.subscriptionHosts $p.modelsOnlyHosts $p.reservedHosts -}}
+{{- $hosts := concat (list $p.signInHost $p.inline.host) $p.subscriptionHosts $p.modelsOnlyHosts $p.reservedHosts -}}
 {{- include "infra-agentgateway.profileList" (dict "name" "provider origins" "items" $hosts "pattern" `^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$` "length" 253 "limit" 64) -}}
 {{- $inference := list -}}
 {{- range .profiles -}}

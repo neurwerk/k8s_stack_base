@@ -176,7 +176,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- $url := $binding.upstreamURL | default "" -}}
 {{- $parsed := include "infra-agentgateway.validateBindingUpstream" (dict "url" $url "local" $binding.local "field" "binding") | fromJson -}}
 {{- $host := first (splitList ":" $parsed.host) -}}
-{{- if and $copilot (not (and (has $host $cfg.copilotProxy.inferenceHosts) (eq $url (printf "https://%s" $host)))) }}{{ fail "Copilot Chat requires the exact selected HTTPS origin" }}{{ end -}}
+{{- if and $copilot (not (and (has $host $cfg.copilotProxy.inferenceHosts) (eq $url (printf "https://%s" $host)))) }}{{ fail "Copilot requires the exact selected HTTPS origin" }}{{ end -}}
 {{- if and (not $binding.local) (ne $parsed.scheme "https") }}{{ fail "provider credentials require verified upstream HTTPS" }}{{ end -}}
 {{- $authority := $parsed.host -}}
 {{- if or (and (eq $parsed.scheme "https") (hasSuffix ":443" $authority)) (and (eq $parsed.scheme "http") (hasSuffix ":80" $authority)) }}{{ $authority = $host }}{{ end -}}
@@ -194,6 +194,12 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- $_ := set $hosts $host true -}}
 {{- end -}}
 {{- if or (not (kindIs "slice" $binding.profiles)) (empty $binding.profiles) (gt (len $binding.profiles) (ternary 3 2 $copilot)) (ne (len $binding.profiles) (len (uniq $binding.profiles))) }}{{ fail "binding profiles must select unique implemented profiles" }}{{ end -}}
+{{- if or (eq $host $copilotProvider.inline.host) (has "github-copilot-inline-v1" $binding.profiles) -}}
+{{- if not (and $copilot $cfg.proxy.challenge (eq $host $copilotProvider.inline.host) (deepEqual $binding.profiles (list "github-copilot-inline-v1")) (not $binding.websocket)) -}}
+{{- fail "Copilot inline requires its dedicated HTTPS origin, inline profile and challenged proxy" -}}
+{{- end -}}
+{{- $_ := set $binding "inline" true -}}
+{{- end -}}
 {{- range $profile := $binding.profiles -}}
 {{- if or (not (hasKey $profiles $profile)) (not (has $binding.provider ((get $profiles $profile).providers | default list))) }}{{ fail "binding profile/provider combination has no admitted native path mapping" }}{{ end -}}
 {{- $header := (get $profiles $profile).credentialHeader -}}
@@ -250,6 +256,14 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- $_ := set $destinations $name true -}}
 {{- $normalized := mergeOverwrite (dict "contentTracingEnabled" false "attachments" (deepCopy ($binding.attachments | default dict)) "displayName" $name) (deepCopy $model) -}}
 {{- $_ := set $normalized "piiMode" (include "infra-agentgateway.piiMode" $model) -}}
+{{- if $binding.inline -}}
+{{- if or $binding.attachments $normalized.attachments $normalized.supportsImages }}{{ fail "Copilot inline is text-only" }}{{ end -}}
+{{- if not (and (eq (len $selectedModels) 1) (eq $upstream $copilotProvider.inline.engine) (eq $name (printf "remote/github/copilot/%s" $upstream)) (eq $normalized.piiMode "enforce") (not $normalized.contentTracingEnabled)) -}}
+{{- fail "Copilot inline requires one approved fixed engine with enforced inspection and no tracing" -}}
+{{- end -}}
+{{- else if and $copilot (has $copilotProvider.inline.engine (list (trimPrefix "remote/github/copilot/" $name) $upstream)) -}}
+{{- fail "Copilot inline engines require their own binding" -}}
+{{- end -}}
 {{- if and $copilot (not $dynamic) -}}
 {{- if or (eq $normalized.piiMode "disabled") (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream)) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}
 {{- $supported := without $binding.profiles "github-copilot-messages-v1" -}}
@@ -349,6 +363,8 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- range $alias := keys $aliases | sortAlpha -}}
 {{- $paths = append $paths (printf "/v1beta/models/%s:%s" $alias $operation.id) -}}
 {{- end -}}
+{{- else if $binding.inline -}}
+{{- $paths = list (replace "{model}" $copilotProvider.inline.engine $profile.path) -}}
 {{- else -}}
 {{- $paths = list $profile.path -}}
 {{- end -}}
@@ -407,6 +423,7 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- $effective = append $effective $binding -}}
 {{- end -}}
 {{- end -}}
+{{- if and (has $copilotProvider.inline.host $copilotProvider.inspectionHosts) (not (hasKey $copilotHosts $copilotProvider.inline.host)) }}{{ fail "selected Copilot inline origin requires an enabled binding" }}{{ end -}}
 {{- if and $selfHosted.enabled (not $chatFound) }}{{ fail "selfHosted.chatBindingId must select an enabled self-hosted Chat API binding" }}{{ end -}}
 {{- if gt (len $hosts) 62 }}{{ fail "inspection supports at most 62 providers: Gateway API allows 64 listeners, including API and forward-proxy" }}{{ end -}}
 {{- if and $cfg.proxy.challenge (empty $hosts) (empty $copilotProvider.inspectionHosts) }}{{ fail "proxy.challenge requires an inspected destination" }}{{ end -}}

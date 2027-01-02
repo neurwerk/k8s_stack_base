@@ -42,6 +42,9 @@ from test_streaming import HEADER, SHA256
 HOST = "api.githubcopilot.com"
 BUSINESS = "api.business.githubcopilot.com"
 INDIVIDUAL = "api.individual.githubcopilot.com"
+INLINE = "proxy.business.githubcopilot.com"
+ENGINE = "gpt-41-copilot"
+INLINE_PATH = f"/v1/engines/{ENGINE}/completions"
 SIGN_IN = "api.github.com"
 REJECTED_SNI = "private-session.example.org"
 UNLISTED = "unlisted.example.org"
@@ -87,7 +90,7 @@ def postgres(directory):
 def origin_tls(directory):
     key, csr, cert = (directory / name for name in ("origin.key", "origin.csr", "origin.crt"))
     ext = directory / "origin.ext"
-    ext.write_text(f"subjectAltName=DNS:{HOST},DNS:{BUSINESS},DNS:{LOGIN},DNS:{UNLISTED}\nextendedKeyUsage=serverAuth\n")
+    ext.write_text(f"subjectAltName=DNS:{HOST},DNS:{BUSINESS},DNS:{LOGIN},DNS:{UNLISTED},DNS:{INLINE}\nextendedKeyUsage=serverAuth\n")
     subprocess.run(["openssl", "req", "-new", "-nodes", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1",
                     "-keyout", key, "-out", csr, "-subj", f"/CN={HOST}"], check=True, capture_output=True)
     subprocess.run(["openssl", "x509", "-req", "-in", csr, "-CA", directory / "ca.crt",
@@ -110,6 +113,10 @@ def localize_peers(manifests, directory, peer, processor, origins, websocket):
             del obj["spec"]["policies"]["tls"]
         if kind == "AgentgatewayBackend" and name == "public-passthrough":
             obj["spec"] = {"static": {"host": "127.0.0.1", "port": origins[LOGIN]}}
+        if kind == "AgentgatewayBackend" and "ai" in obj["spec"]:
+            policies = obj["spec"]["policies"]
+            policies["tunnel"] = {"url": f"http://127.0.0.1:{peer}"}
+            policies["tls"]["caCertificateRefs"] = [{"name": "fixture-root"}]
         if kind == "AgentgatewayModel" and obj["spec"]["visibility"] == "Internal":
             policies = obj["spec"]["policies"]
             policies["tunnel"] = {"url": f"http://127.0.0.1:{peer}"}
@@ -150,7 +157,7 @@ def process(directory, name, args, extra_env):
             proc.wait()
 
 
-async def check_accounting(admin, log, destination, model, transport):
+async def check_accounting(admin, log, destination, model, transport, tokens=(3, 2, 5), *, failure=None):
     endpoint = f"http://127.0.0.1:{admin}"
     async with httpx.AsyncClient(trust_env=False) as reader:
         source = LlmSource(reader, endpoint)
@@ -162,7 +169,8 @@ async def check_accounting(admin, log, destination, model, transport):
                 break
             await asyncio.sleep(.05)
         row, = rows
-        assert (row.requests, row.total_tokens, row.tokens_known) == (1, 5, 1)
+        assert (row.requests, row.total_tokens, row.tokens_known) == (1, tokens[2] if tokens else 0, int(tokens is not None))
+        assert row.errors == int(failure is not None)
         assert (row.dimensions.principal_id, row.dimensions.destination_id, row.dimensions.model) == (
             "test-user", destination, model)
         assert (row.dimensions.credential_id, row.dimensions.billing_classification,
@@ -174,8 +182,22 @@ async def check_accounting(admin, log, destination, model, transport):
         record, = records
         assert record["hasPayload"] is False and not record["promptPreview"]
         usage = record["usage"]
-        assert (usage["inputTokens"], usage["outputTokens"], usage["totalTokens"]) == (3, 2, 5)
-        cost_known = record["attributes"]["fixture.has_cost_rates"] and record["cost"] is not None
+        assert (usage["inputTokens"], usage["outputTokens"], usage["totalTokens"]) == (tokens or (None, None, None))
+        assert record["attributes"]["neurwerk.token_usage_known"] is (tokens is not None)
+        if model == ENGINE:
+            assert record["genAi"]["requestModel"] == ""
+            assert row.dimensions.protocol_profile == "github-copilot-inline-v1"
+            assert row.dimensions.binding_id == "copilot-inline"
+            attrs = record["attributes"]
+            assert attrs["neurwerk.dispatch_attempted"] is True
+            assert attrs["neurwerk.request_text_inspection"] == "scanned"
+            if failure == "inline_error":
+                assert record["httpStatus"] == 503 and not record.get("error")
+                assert attrs["neurwerk.request_outcome"] == "http_error"
+            elif failure:
+                assert record.get("httpStatus") is None and record["error"] == "client disconnected before response"
+                assert attrs["neurwerk.request_outcome"] == "gateway_error"
+        cost_known = tokens is not None and record["attributes"]["fixture.has_cost_rates"] and record["cost"] is not None
         assert record["attributes"]["neurwerk.cost_known"] is cost_known
         assert row.cost_known == int(cost_known)
         stdout = log.read_text()
@@ -183,7 +205,25 @@ async def check_accounting(admin, log, destination, model, transport):
         captured = json.dumps(records) + stdout
         assert not any(v in captured for v in (PROVIDER_TOKEN, PROXY_KEY, TEXT, REVERSIBLE_TOKEN,
                                                 "/chat/completions", "login-cookie", "/login-private", *VS_IDS.values(),
-                                                REJECTED_SNI, UNLISTED, *SDK_METADATA.values()))
+                                                REJECTED_SNI, UNLISTED, "private-provider-detail", INLINE_PATH, *SDK_METADATA.values()))
+
+
+def inline_payload(value):
+    return {"prompt": "pre", "suffix": "end", "extra": {"language": "csharp", "context": ["other", value]},
+            "max_tokens": 64, "temperature": 0.1, "top_p": 1, "n": 1, "stop": ["\n"],
+            "nwo": "org/repo", "stream": True}
+
+
+def inline_stream(tokens):
+    def frame(text, finish=None):
+        data = {"object": "text_completion", "model": ENGINE,
+                "choices": [{"index": 0, "text": text, "finish_reason": finish}]}
+        if finish and tokens is not None:
+            data["usage"] = dict(zip(("prompt_tokens", "completion_tokens", "total_tokens"), tokens))
+        return b"data: " + json.dumps(data).encode() + b"\n\n"
+
+    return (frame(REVERSIBLE_TOKEN[:5]) + frame(REVERSIBLE_TOKEN[5:] + " ready"),
+            frame("", "stop") + b"data: [DONE]\n\n")
 
 
 def messages_stream():
@@ -398,7 +438,9 @@ def check_inner_authority(tls, reads):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("case", ["legacy", "json", "sse", "subscription", "responses", "messages", "no_clients"])
+@pytest.mark.parametrize("case", ["legacy", "json", "sse", "subscription", "responses", "messages", "no_clients",
+                                  "inline", "inline_zero", "inline_unknown", "inline_error", "inline_cancel",
+                                  "inline_connect_cancel"])
 async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
     chart = ROOT / "charts/agentgateway"
     no_clients = case == "no_clients"
@@ -409,14 +451,18 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
         case = "messages"
     trace_format = case if case in {"json", "sse"} else None
     subscription = case in {"subscription", "responses", "messages"}
-    streaming = case in {"sse", "messages"}
+    inline = case.startswith("inline")
+    tokens = {"inline_zero": (0, 0, 0), "inline_unknown": None}.get(case, (3, 2, 5))
+    streaming = inline or case in {"sse", "messages"}
     destination = SUBSCRIPTION if subscription else DESTINATION
     host = BUSINESS if case in {"responses", "messages"} else HOST
     model = {"messages": "claude-sonnet-5.5", "responses": "gpt-responses-only"}.get(case, MODEL)
     endpoint = {"messages": "/v1/messages", "responses": "/responses"}.get(case, "/chat/completions")
+    if inline:
+        host, model, destination, endpoint = INLINE, ENGINE, f"remote/github/copilot/{ENGINE}", INLINE_PATH
     gateway = Path(os.environ["AGENTGATEWAY_BIN"]).resolve()
     assert hashlib.sha256(gateway.read_bytes()).hexdigest() == SHA256
-    challenge = case == "messages"
+    challenge = inline or case == "messages"
     for required_port in ((3128, 3129, 3130) if challenge else (3128, 3129)):
         with socket.socket() as reservation:
             reservation.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -427,7 +473,7 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
         values["aiGateway"]["publicPassthrough"]["blockedHosts"] = ["blocked.example.org"]
         values["external-subscription-providers"][0]["websocket"] = True
         values["aiGateway"]["copilotProxy"]["inferenceHosts"].append(INDIVIDUAL)
-    if subscription:
+    if subscription or inline:
         binding, = values["external-subscription-providers"]
         binding["profiles"].append("github-copilot-messages-v1")
         values["aiGateway"]["copilotProxy"]["inferenceHosts"].append(BUSINESS)
@@ -436,6 +482,10 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                               "profiles": ["github-copilot-chat-v1"]}]
         values["authKeycloak"]["agentgatewayClientRoles"] += [
             f"model:{SUBSCRIPTION}:invoke", "model:remote/github/copilot/fixed:invoke"]
+    if inline:
+        values["aiGateway"]["copilotProxy"]["inferenceHosts"].append(INLINE)
+        values["external-subscription-providers"].append(yaml.safe_load((HERE / "controller/inline-binding.yaml").read_text()))
+        values["authKeycloak"]["agentgatewayClientRoles"].append(f"model:{destination}:invoke")
     if trace_format:
         binding, = values["external-subscription-providers"]
         binding["profiles"] = ["github-copilot-chat-v1"]
@@ -455,7 +505,15 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
     block = False
     revoked = False
     restored = threading.Event()
+    dispatched = threading.Event()
+    disconnected = threading.Event()
+    release_connect = threading.Event()
+    scanned = threading.Event()
+    scan_cancelled = threading.Event()
+    hold_scan = False
     grants = ["llm:invoke", f"model:{destination}:invoke"]
+    if inline:
+        grants.append(f"model:{SUBSCRIPTION}:invoke")
     identity = {"contract_version": 1, "principal_id": "test-user", "credential_kind": "personal",
                 "credential_id": "test-key", "account_email": None, "groups": [], "permissions": grants}
 
@@ -487,6 +545,12 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
 
         def do_CONNECT(self):
             assert self.path == f"{host}:443"
+            if case == "inline_connect_cancel":
+                # Outbound attempt, but neither a TLS session nor a provider POST.
+                dispatched.set()
+                assert release_connect.wait(8)
+                self.close_connection = True
+                return
             self.send_response(200)
             self.end_headers()
             self.wfile.flush()
@@ -519,6 +583,22 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                 return self.do_GET()
             data = self.rfile.read(int(self.headers["content-length"]))
             calls.append((self.path, [(k.lower(), v) for k, v in self.headers.items()], data))
+            if case == "inline_cancel":
+                # The client closes only after the provider has received the masked request.
+                self.connection.settimeout(8)
+                dispatched.set()
+                if self.rfile.read(1) == b"":
+                    disconnected.set()
+                self.close_connection = True
+                return
+            if case == "inline_error":
+                response = b'{"detail":"private-provider-detail"}'
+                self.send_response(503)
+                self.send_header("content-type", "application/json")
+                self.send_header("content-length", str(len(response)))
+                self.end_headers()
+                self.wfile.write(response)
+                return
             response = json.dumps({"id": "test", "object": "chat.completion", "created": 1, "model": MODEL,
                                    "choices": [{"index": 0, "message": {"role": "assistant", "content": REVERSIBLE_TOKEN + " provider-only-marker"},
                                                 "finish_reason": "stop"}],
@@ -533,6 +613,8 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             prefix = b""
             if case == "messages":
                 prefix, response = messages_stream()
+            if inline:
+                prefix, response = inline_stream(tokens)
             if trace_format == "sse":
                 def event(text, finish):
                     frame = {"id": "test", "object": "chat.completion.chunk", "created": 1, "model": MODEL,
@@ -552,6 +634,38 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                     self.close_connection = True
                     return
             self.wfile.write(response)
+
+    def inline_post(path=INLINE_PATH, payload=None, *, origin=INLINE, credential=PROVIDER_TOKEN):
+        with challenged_connection(client_tls, origin) as conn:
+            headers = {"Content-Type": "application/json", "Authorization": credential, **VS_VERSIONS, **VS_IDS}
+            conn.request("POST", path, json.dumps(payload or inline_payload(TEXT)), headers)
+            if hold_scan:
+                assert scanned.wait(5)
+                conn.close()
+                assert scan_cancelled.wait(5)
+                return None, b""
+            if case in {"inline_cancel", "inline_connect_cancel"}:
+                assert dispatched.wait(5)
+                conn.close()
+                if case == "inline_cancel":
+                    assert disconnected.wait(5)
+                return None, b""
+            reply = conn.getresponse()
+            if reply.status != 200:
+                return reply.status, reply.read()
+            chunks = []
+            while line := reply.readline():
+                if line == b"data: [DONE]\n":
+                    break
+                if line.startswith(b"data: "):
+                    choice, = json.loads(line[6:])["choices"]
+                    chunks.append(choice)
+                    if TEXT in choice["text"] and not choice["finish_reason"]:
+                        restored.set()
+            assert line == b"data: [DONE]\n" and reply.read() == b"\n" and restored.is_set()
+            assert chunks[-1]["finish_reason"] == "stop"
+            assert "".join(c["text"] for c in chunks) == TEXT + " ready"
+            return reply.status, json.dumps(chunks).encode()
 
     def post(proxy_key, credential, path=endpoint, payload=None, *, revoke_after=False, origin=host):
         nonlocal revoked
@@ -615,6 +729,14 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                 async for reply in super().Process(request_iterator, context):
                     if omit_model and reply.HasField("request_body"):
                         del reply.dynamic_metadata["neurwerk.request_context"]["resolved_model"]
+                    if hold_scan and reply.HasField("request_body"):
+                        assert reply.dynamic_metadata["neurwerk.request_context"]["request_text_inspection"] == "scanned"
+                        scanned.set()
+                        try:
+                            await asyncio.wait_for(asyncio.Event().wait(), 8)
+                        except asyncio.CancelledError:
+                            scan_cancelled.set()
+                            raise
                     yield reply
 
         projection = resource(rendered, "ConfigMap", PROCESSOR_NS + "-websocket")["data"]
@@ -636,7 +758,7 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
         stack.callback(peer.shutdown)
         # Distinct listener ports identify the actual destination independently of the forwarded Host.
         origins = {}
-        for origin in (HOST, BUSINESS, INDIVIDUAL, SIGN_IN, LOGIN):
+        for origin in (HOST, BUSINESS, INDIVIDUAL, SIGN_IN, LOGIN, INLINE):
             listener = stack.enter_context(ThreadingHTTPServer(("127.0.0.1", 0), Peer))
             listener.origin = origin
             origins[origin] = listener.server_port
@@ -720,7 +842,16 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             with socket.socket() as sock:
                 return sock.connect_ex(("127.0.0.1", 3128)) == 0
         await wait_for(accepting, proc)
-        if challenge:
+        if inline:
+            def discover_inline():
+                with challenged_connection(client_tls, INLINE) as conn:
+                    conn.request("GET", "/models", headers={"Authorization": PROVIDER_TOKEN})
+                    reply = conn.getresponse()
+                    assert reply.status == 200 and reply.read() == DISCOVERY_BODY
+                    assert reads == [discovery_read(INLINE)]
+
+            await asyncio.to_thread(discover_inline)
+        elif challenge:
             await asyncio.to_thread(check_login, client_tls, reads)
             assert server_names == [LOGIN, UNLISTED]
             server_names.clear()
@@ -743,17 +874,31 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             status, _ = await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN, origin=INDIVIDUAL)
             assert status == 404 and not reads and not calls and not scans
 
-        status, body = await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN, revoke_after=challenge)
-        assert status == 200 and scans == [destination] and len(calls) == 1
+        if inline:
+            status, body = await asyncio.to_thread(inline_post)
+            if case == "inline_connect_cancel":
+                try:
+                    await check_accounting(admin, tmp_path / "gateway.log", destination, model, None, None, failure=case)
+                    assert status is None and scans == [destination] and not calls and not server_names
+                finally:
+                    release_connect.set()
+                return
+        else:
+            status, body = await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN, revoke_after=challenge)
+        assert scans == [destination] and len(calls) == 1
         path, fields, upstream = calls[0]
         headers = dict(fields)
         assert len(headers) == len(fields)
         assert path == endpoint and headers["host"] in {host, host + ":443"}
         assert set(server_names) == {host} and headers["authorization"] == PROVIDER_TOKEN
-        assert json.loads(upstream)["model"] == model
         assert not {"proxy-authorization", "x-neurwerk-tunnel", "x-agentgateway-auth-context"} & headers.keys()
-        assert headers["x-initiator"] == "agent"
-        assert headers["editor-version"].startswith("agentgateway/")
+        if inline:
+            assert json.loads(upstream) == inline_payload(REVERSIBLE_TOKEN)
+            assert VS_IDS.keys().isdisjoint(headers) and "copilot-integration-id" not in headers
+        else:
+            assert json.loads(upstream)["model"] == model
+            assert headers["x-initiator"] == "agent"
+            assert headers["editor-version"].startswith("agentgateway/")
         if case == "legacy":
             assert "editor-plugin-version" not in headers
         elif case == "messages":
@@ -762,9 +907,18 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             assert headers["x-github-api-version"] == "2025-10-01"
             assert VS_IDS.keys().isdisjoint(headers)
             assert not any(value in header for value in VS_IDS.values() for header in headers.values())
-        else:
+        elif not inline:
             assert headers["editor-plugin-version"] == "copilot-chat/1.2.3"
         assert TEXT.encode() not in upstream and REVERSIBLE_TOKEN.encode() in upstream
+        if case in {"inline_error", "inline_cancel"}:
+            if case == "inline_error":
+                assert status == 503 and json.loads(body)["error"]["code"] == "provider_error"
+                assert b"private-provider-detail" not in body
+            else:
+                assert status is None and not body
+            await check_accounting(admin, tmp_path / "gateway.log", destination, model, None, None, failure=case)
+            return
+        assert status == 200
         assert TEXT.encode() in body and REVERSIBLE_TOKEN.encode() not in body
         if case == "messages":
             assert json.loads(upstream)["tools"][0]["name"] == "lookup"
@@ -772,6 +926,34 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             arguments = "".join(e.get("delta", {}).get("partial_json", "") for e in events)
             assert restored.is_set() and json.loads(arguments) == {"person": TEXT}
             assert events[-1]["type"] == "message_stop"
+        if case == "inline":
+            for attempt in ({"path": "/chat/completions"}, {"path": endpoint + "?x=1"},
+                            {"path": endpoint.replace("gpt", "%67pt")},
+                            {"path": endpoint.replace(ENGINE, "other")}, {"origin": BUSINESS},
+                            *({"origin": BUSINESS, "path": "/chat/completions",
+                               "payload": {"model": name, "messages": [{"role": "user", "content": TEXT}]}}
+                              for name in (ENGINE, "copilot-nes-oct")),
+                            {"credential": "token wrong"}, {"payload": inline_payload(TEXT) | {"model": model}},
+                            {"payload": inline_payload(TEXT) | {"extra": {"context": [{"text": TEXT}]}}}):
+                status, _ = await asyncio.to_thread(inline_post, **attempt)
+                assert status in (400, 403, 404) and len(calls) == 1
+            grants.remove(f"model:{destination}:invoke")
+            assert (await asyncio.to_thread(inline_post))[0] == 403
+            assert scans == [destination] and len(calls) == 1
+            grants.append(f"model:{destination}:invoke")
+            omit_model = True
+            assert (await asyncio.to_thread(inline_post))[0] == 403
+            omit_model = False
+            block = True
+            assert (await asyncio.to_thread(inline_post))[0] == 403
+            assert scans == [destination] * 3 and len(calls) == 1
+            block = False
+            # Withhold the processor's successful scan reply until the client disconnects.
+            # The one real completion must still be the only native row below.
+            hold_scan = True
+            assert await asyncio.to_thread(inline_post) == (None, b"")
+            hold_scan = False
+            assert scans == [destination] * 4 and len(calls) == 1 and server_names == [host]
         if subscription:
             assert (await asyncio.to_thread(post, None, PROVIDER_TOKEN))[0] == (407 if challenge else 401)
             assert (await asyncio.to_thread(post, PROXY_KEY, None))[0] == 403
@@ -806,7 +988,10 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                 assert scans == [destination] * 3 and len(calls) == 1
                 block = False
         engine_online = False
-        status, denial = await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN)
+        if inline:
+            status, denial = await asyncio.to_thread(inline_post)
+        else:
+            status, denial = await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN)
         assert status == 503
         error = json.loads(denial)["error"]
         assert (error["code"], error["message"]) == ("processing_failed", "Copilot inspection failed")
@@ -829,8 +1014,8 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             assert all(value.encode() not in batch.SerializeToString()
                        for batch in exports for value in (TEXT, PROVIDER_TOKEN, PROXY_KEY, "test-key"))
         await check_accounting(admin, tmp_path / "gateway.log", destination, model,
-                               "sse" if streaming else "http")
-        if challenge:
+                               "sse" if streaming else "http", tokens)
+        if challenge and not inline:
             await asyncio.to_thread(check_inner_authority, client_tls, reads)
             await server.stop(0)
 
