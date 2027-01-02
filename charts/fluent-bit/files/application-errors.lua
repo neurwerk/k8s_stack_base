@@ -226,6 +226,19 @@ local function usage_envelope(event, extra_dimensions)
     }
 end
 
+local hex4 = string.rep("[0-9a-f]", 4)
+local gateway_uuid = "^" .. hex4:rep(2) .. ("%-" .. hex4):rep(3) .. "%-" .. hex4:rep(3) .. "$"
+
+local function mcp_server_id(value)
+    if #value > 48 then return false end
+    for label in (value .. "."):gmatch("(.-)%.") do
+        if not label:match("^[a-z0-9][a-z0-9-]*$") or label:sub(-1) == "-" then
+            return false
+        end
+    end
+    return true
+end
+
 -- Admission denials are not usage. Preserve only bounded identity and route facts.
 local function grant_denial(event, stage)
     if type(event) ~= "table" or event.decision ~= "permission_denied"
@@ -255,9 +268,8 @@ local function grant_denial(event, stage)
         event.entry_mode ~= "api" or event.transport ~= "http" or event.destination_kind ~= "mcp"
         or event.provider_id ~= nil or event.binding_id ~= "mcp-" .. event.destination_id
         or event.operation_id ~= "exchange" or event.protocol_profile ~= "mcp-streamable-http-v1"
-        or #event.destination_id > 63 or not event.destination_id:match("^[a-z0-9][a-z0-9-]*$")
-        or event.destination_id:sub(-1) == "-" or not event.request_id:match("^[a-z0-9-]+$")
-        or #event.request_id ~= 36 or #event.policy_revision ~= 64
+        or not mcp_server_id(event.destination_id) or not event.request_id:match(gateway_uuid)
+        or #event.policy_revision ~= 64
         or not event.policy_revision:match("^[0-9a-f]+$")) then
         return nil
     end

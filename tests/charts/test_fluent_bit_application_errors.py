@@ -167,6 +167,19 @@ audit.credential_id = nil
 assert(project(gateway, event) == nil)
 audit.credential_kind = nil
 assert(project(gateway, event).principal_id == "person")
+for _, id in ipairs({{"tools.example", "a.b-1.z", string.rep("a", 48)}}) do
+    audit.destination_id, audit.binding_id = id, "mcp-" .. id
+    assert(project(gateway, event).destination_id == id)
+end
+for _, id in ipairs({{"", ".a", "a.", "a..b", "-a", "a-", "a.-b", "a-.b", "A", "a_b", "a/b", string.rep("a", 49)}}) do
+    audit.destination_id, audit.binding_id = id, "mcp-" .. id
+    assert(project(gateway, event) == nil)
+end
+audit.destination_id, audit.binding_id = "search", "mcp-search"
+for _, id in ipairs({{"018ce61z-45ba-7e53-8e10-f735f327d859", "018ce61-a45ba-7e53-8e10-f735f327d859"}}) do
+    audit.request_id = id
+    assert(project(gateway, event) == nil)
+end
 """
         subprocess.run(["lua", "-"], input=fixture, text=True, check=True, capture_output=True)
 
