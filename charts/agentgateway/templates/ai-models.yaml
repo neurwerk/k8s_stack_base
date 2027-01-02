@@ -235,19 +235,8 @@ spec:
         matchExpressions:
           - >-
             {{- if $dynamic }}
-            {{- $provider := include "infra-agentgateway.copilotProfile" $ | fromJson }}
-            {{- $reserved := $provider.suggestionModels }}
-            {{- range $binding.models }}
-            {{- if ne .name $model.name }}
-            {{- $reserved = append $reserved .upstreamModel }}
-            {{- if regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` .name }}{{ $reserved = append $reserved .name }}{{ end }}
-            {{- end }}
-            {{- end }}
-            {{- if gt (len (toJson (uniq $reserved))) 14000 }}{{ fail "reserved Copilot aliases exceed the model authorization budget" }}{{ end }}
             extproc["neurwerk.request_context"].with(c,
-              c.requested_model == c.resolved_model &&
-              c.resolved_model.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$") &&
-              !(c.resolved_model in {{ $reserved | uniq | toJson }})) &&
+              {{- include "infra-agentgateway.copilotSubscriptionModel" (dict "root" $ "binding" $binding) | nindent 14 }}) &&
             {{- else }}
             extproc["neurwerk.request_context"].resolved_model == {{ $model.upstreamModel | toJson }} &&
             extproc["neurwerk.request_context"].requested_model in {{ list $model.name $model.upstreamModel | uniq | toJson }} &&

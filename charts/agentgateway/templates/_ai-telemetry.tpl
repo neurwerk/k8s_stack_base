@@ -5,21 +5,33 @@ has(metadata.neurwerk_identity) && has(metadata.neurwerk_identity.{{ . }}) ? met
 {{/* v1.8 starts outbound processing before DNS/TLS. This is an attempt, not
 proof of a provider write. Native storage persists error text independently
 of field removals, so match the exact gateway-generated error as well. */}}
-{{- define "infra-agentgateway.inlineDisconnect" -}}
+{{- define "infra-agentgateway.copilotDisconnect" -}}
+{{- $targets := dict -}}
+{{- $dynamic := dict -}}
 {{- range $binding := include "infra-agentgateway.aiBindings" . | fromJsonArray -}}
-{{- if $binding.inline -}}
-{{- $model := first $binding.models -}}
-metadata.neurwerk_admission.protocol_profile == "github-copilot-inline-v1" &&
-metadata.neurwerk_admission.binding_id == {{ $binding.id | toJson }} &&
-metadata.neurwerk_admission.principal_id == extauthz.principal_id &&
-metadata.neurwerk_admission.credential_id == extauthz.credential_id &&
+{{- if not $binding.copilot }}{{ continue }}{{ end -}}
+{{- if $binding.subscription }}{{ $dynamic = $binding }}{{ end -}}
+{{- range $binding.models -}}
+{{- $_ := set $targets .name (dict "binding" $binding.id "model" .upstreamModel "profiles" (.profiles | default $binding.profiles)) -}}
+{{- end -}}
+{{- end -}}
+{{- if $targets -}}
 backend.protocol == "llm" && has(proxy.requestProcessingDuration) && !has(proxy.upstreamDuration) &&
 has(proxy.error) && proxy.error.reason == "DownstreamDisconnect" &&
 proxy.error.message == "client disconnected before response" &&
 extproc["neurwerk.request_context"].with(c,
-  c.destination_id == {{ $model.name | toJson }} && c.requested_model == {{ $model.upstreamModel | toJson }} &&
-  c.resolved_model == {{ $model.upstreamModel | toJson }})
-{{- end -}}
+  c.provider_id == "github-copilot" && c.entry_mode == "forward_proxy" &&
+  c.principal_id == extauthz.principal_id && c.credential_id == extauthz.credential_id &&
+  c.credential_kind == "personal" && c.credential_kind == extauthz.credential_kind &&
+  c.provider_credential_source == "override" && c.target_credential_mode == "override" &&
+  c.request_text_inspection == "scanned" && c.dispatch_binding_id == c.binding_id &&
+  c.dispatch_destination_id == c.destination_id &&
+  metadata.neurwerk_admission.all(k, c[k] == metadata.neurwerk_admission[k]) &&
+  {{ $targets | toJson }}.with(targets, c.destination_id in targets &&
+    targets[c.destination_id].with(t, c.binding_id == t.binding && c.protocol_profile in t.profiles &&
+      ({{ if $dynamic }}c.destination_id == {{ $dynamic.subscription | toJson }} ?
+        {{- include "infra-agentgateway.copilotSubscriptionModel" (dict "root" . "binding" $dynamic) | nindent 8 }} :
+        {{ end }}c.requested_model == t.model && c.resolved_model == t.model))))
 {{- end -}}
 {{- end -}}
 
@@ -70,7 +82,7 @@ extproc["neurwerk.request_context"].with(c,
 including immediate extProc rejections. HTTP 200 does not prove final stream success. */}}
 {{- $attempt := "has(proxy.upstreamDuration)" -}}
 {{- if .Values.aiGateway.enabled -}}
-{{- with include "infra-agentgateway.inlineDisconnect" . -}}
+{{- with include "infra-agentgateway.copilotDisconnect" . -}}
 {{- $attempt = printf "(%s || (%s))" $attempt . -}}
 {{- end -}}
 {{- end -}}

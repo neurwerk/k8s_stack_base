@@ -49,6 +49,22 @@
 {{- include "infra-agentgateway.profileList" (dict "name" "websocketControls" "items" $p.websocketControls "pattern" `^(editor-version|editor-plugin-version|copilot-integration-id|x-github-api-version|openai-intent|x-initiator|openai-beta)$`) -}}
 {{- end -}}
 
+{{/* Use the same bounded subscription model for dispatch and disconnect accounting. */}}
+{{- define "infra-agentgateway.copilotSubscriptionModel" -}}
+{{- $provider := include "infra-agentgateway.copilotProfile" .root | fromJson -}}
+{{- $reserved := $provider.suggestionModels -}}
+{{- range .binding.models -}}
+{{- if ne .name $.binding.subscription -}}
+{{- $reserved = append $reserved .upstreamModel -}}
+{{- if regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` .name }}{{ $reserved = append $reserved .name }}{{ end -}}
+{{- end -}}
+{{- end -}}
+{{- if gt (len (toJson (uniq $reserved))) 14000 }}{{ fail "reserved Copilot aliases exceed the model authorization budget" }}{{ end -}}
+c.requested_model == c.resolved_model &&
+c.resolved_model.matches("^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$") &&
+!(c.resolved_model in {{ $reserved | uniq | toJson }})
+{{- end -}}
+
 {{/* Compile the reviewed provider and client rules once for all gateway policies. */}}
 {{- define "infra-agentgateway.copilotProfile" -}}
 {{- if not (hasKey . "_copilotProfile") -}}
