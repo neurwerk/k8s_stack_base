@@ -349,13 +349,18 @@ class GroupedGatewayTests(unittest.TestCase):
         self.assertNotIn(host, tunnels(before)["inspect"])
         self.assertNotIn(profile, before.stdout)
         ordinary = chat["models"][0]
-        chat["models"][0] = ordinary | {"upstreamModel": "gpt-41-copilot"}
-        self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
+        suggestions = ("gpt-41-copilot", "gpt-4o-copilot", "copilot-nes-oct", "copilot-nes-xtab",
+                       "copilot-nes-lysithea-24", "nes-callisto")
+        for model in suggestions:
+            canonical = f"remote/github/copilot/{model}"
+            roles.append(f"model:{canonical}:invoke")
+            for change in ({"upstreamModel": model}, {"name": canonical}):
+                with self.subTest(change=change):
+                    chat["models"][0] = ordinary | change
+                    self.assertIn("Copilot suggestion models require their own binding",
+                                  render("agentgateway", values, check=False).stderr)
+            roles.pop()
         roles.append(grant)
-        chat["models"][0] = ordinary | {"name": "remote/github/copilot/gpt-41-copilot"}
-        with self.subTest("reverse alias"):
-            self.assertIn("Copilot inline engines require their own binding",
-                          render("agentgateway", values, check=False).stderr)
         chat["models"][0] = ordinary
         gateway["copilotProxy"]["inferenceHosts"].append(host)
         self.assertNotEqual(render("agentgateway", values, check=False).returncode, 0)
@@ -396,8 +401,8 @@ class GroupedGatewayTests(unittest.TestCase):
         with self.subTest("no suggestion fallback"):
             self.assertTrue(dynamic)
             for expression in dynamic:
-                self.assertIn('"copilot-nes-oct"', expression)
-                self.assertIn('"gpt-41-copilot"', expression)
+                for name in (*suggestions, ordinary["upstreamModel"]):
+                    self.assertIn(json.dumps(name), expression)
         data = resource(result, "ConfigMap", "monitor-agentgateway-extproc-websocket")["data"]
         self.assertEqual(json.loads(data["clients.json"])["policyRevision"], config["policy_revision"])
         self.assertEqual(set(json.loads(data["bindings.json"])["bindings"]), {"copilot-chat:api.githubcopilot.com"})

@@ -261,8 +261,8 @@ catalog publishes one set of destinations regardless of the matched origin. */}}
 {{- if not (and (eq (len $selectedModels) 1) (eq $upstream $copilotProvider.inline.engine) (eq $name (printf "remote/github/copilot/%s" $upstream)) (eq $normalized.piiMode "enforce") (not $normalized.contentTracingEnabled)) -}}
 {{- fail "Copilot inline requires one approved fixed engine with enforced inspection and no tracing" -}}
 {{- end -}}
-{{- else if and $copilot (has $copilotProvider.inline.engine (list (trimPrefix "remote/github/copilot/" $name) $upstream)) -}}
-{{- fail "Copilot inline engines require their own binding" -}}
+{{- else if and $copilot (or (has (trimPrefix "remote/github/copilot/" $name) $copilotProvider.suggestionModels) (has $upstream $copilotProvider.suggestionModels)) -}}
+{{- fail "Copilot suggestion models require their own binding" -}}
 {{- end -}}
 {{- if and $copilot (not $dynamic) -}}
 {{- if or (eq $normalized.piiMode "disabled") (not (regexMatch `^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$` $upstream)) }}{{ fail "Copilot Chat requires PII inspection and an exact wire model ID" }}{{ end -}}

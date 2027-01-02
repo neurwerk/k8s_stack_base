@@ -236,7 +236,7 @@ spec:
           - >-
             {{- if $dynamic }}
             {{- $provider := include "infra-agentgateway.copilotProfile" $ | fromJson }}
-            {{- $reserved := list $provider.inline.engine $provider.nextEditModel }}
+            {{- $reserved := $provider.suggestionModels }}
             {{- range $binding.models }}
             {{- if ne .name $model.name }}
             {{- $reserved = append $reserved .upstreamModel }}
