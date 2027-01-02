@@ -117,6 +117,59 @@ assert(usage.input_tokens == nil and usage.output_tokens == nil and usage.total_
 """
         subprocess.run(["lua", "-"], input=fixture, text=True, check=True, capture_output=True)
 
+    def test_mcp_route_denial_is_redacted_before_trusting_the_gateway(self) -> None:
+        fixture = f"""
+dofile({json.dumps(str(CLASSIFIER))})
+local ns, pod = "infra-agentgateway", "infra-agentgateway-gateway-abc-123"
+local gateway = {{namespace_name = ns, pod_name = pod, container_name = "agentgateway"}}
+local audit = {{
+    request_id = "018ce61a-45ba-7e53-8e10-f735f327d859", principal_id = "person",
+    credential_kind = "managed", credential_id = "key-id", policy_revision = string.rep("a", 64),
+    binding_id = "mcp-search", entry_mode = "api", transport = "http", destination_kind = "mcp",
+    destination_id = "search", protocol_profile = "mcp-streamable-http-v1", operation_id = "exchange",
+    decision = "permission_denied", stage = "route_authorization",
+    permissions = {{"private"}}, arguments = "not indexed",
+}}
+local raw = '{{"level":"info","time":"now","scope":"request","pad":"' .. string.rep("x", 4200)
+    .. '","mcp_grant_denial":{{"principal_id":"person"}}}}'
+local function project(meta, body)
+    local record = {{log = raw, application = body, kubernetes = meta}}
+    application_error("kube.fixture", 123, record)
+    local _, _, output = opensearch_record("kube.fixture", 123, record)
+    assert(output.log == "grant_denial" and output.application == nil)
+    assert(output.studio_websocket == nil and output.studio_mcp == nil)
+    return output.grant_denial
+end
+local event = {{mcp_grant_denial = audit, kubernetes = gateway}}
+assert(project(nil, nil) == nil and project(nil, event) == nil and project(gateway, nil) == nil)
+for _, bad in ipairs({{
+    {{"other", pod, "agentgateway"}}, {{ns, "copilot-forward-proxy-abc", "agentgateway"}}, {{ns, pod, "other"}},
+}}) do
+    assert(project({{namespace_name=bad[1], pod_name=bad[2], container_name=bad[3]}}, event) == nil)
+end
+assert(project(gateway, {{mcp_grant_denial = "bad"}}) == nil)
+for _, field in ipairs({{"grant_denial", "studio_mcp", "studio_websocket"}}) do
+    assert(project(gateway, {{mcp_grant_denial = audit, [field] = {{}}}}) == nil)
+end
+local result = project(gateway, event)
+assert(result.principal_id == "person" and result.credential_id == "key-id")
+assert(result.stage == "route_authorization" and result.destination_id == "search")
+assert(result.permissions == nil and result.arguments == nil)
+for k, bad in pairs({{stage="request_admission", destination_kind="model", binding_id="mcp-other",
+    protocol_profile="other", operation_id="call", entry_mode="forward_proxy", transport="websocket",
+    provider_id="external", credential_id="", policy_revision="bad", principal_id=" ", request_id={{}}}}) do
+    local old = audit[k]
+    audit[k] = bad
+    assert(project(gateway, event) == nil)
+    audit[k] = old
+end
+audit.credential_id = nil
+assert(project(gateway, event) == nil)
+audit.credential_kind = nil
+assert(project(gateway, event).principal_id == "person")
+"""
+        subprocess.run(["lua", "-"], input=fixture, text=True, check=True, capture_output=True)
+
     def test_grant_denials_keep_only_trusted_attribution_without_usage(self) -> None:
         fixture = f"""
 dofile({json.dumps(str(CLASSIFIER))})

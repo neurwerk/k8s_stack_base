@@ -227,9 +227,9 @@ local function usage_envelope(event, extra_dimensions)
 end
 
 -- Admission denials are not usage. Preserve only bounded identity and route facts.
-local function grant_denial(event)
+local function grant_denial(event, stage)
     if type(event) ~= "table" or event.decision ~= "permission_denied"
-        or event.stage ~= "request_admission"
+        or event.stage ~= stage
         or (event.entry_mode ~= "api" and event.entry_mode ~= "forward_proxy")
         or (event.transport ~= "http" and event.transport ~= "websocket")
         or (event.destination_kind ~= "model" and event.destination_kind ~= "mcp")
@@ -244,11 +244,22 @@ local function grant_denial(event)
         "protocol_profile", "operation_id", "policy_revision", "transport", "decision", "stage"}) do
         local value = event[key]
         if value ~= nil or (key ~= "credential_id" and key ~= "credential_kind" and key ~= "provider_id") then
-            if type(value) ~= "string" or #value == 0 or #value > 256 or value:find("%c") then
+            if type(value) ~= "string" or #value == 0 or #value > 256 or value:find("%c")
+                or value:find("^%s") or value:find("%s$") then
                 return nil
             end
             result[key] = value
         end
+    end
+    if stage == "route_authorization" and (
+        event.entry_mode ~= "api" or event.transport ~= "http" or event.destination_kind ~= "mcp"
+        or event.provider_id ~= nil or event.binding_id ~= "mcp-" .. event.destination_id
+        or event.operation_id ~= "exchange" or event.protocol_profile ~= "mcp-streamable-http-v1"
+        or #event.destination_id > 63 or not event.destination_id:match("^[a-z0-9][a-z0-9-]*$")
+        or event.destination_id:sub(-1) == "-" or not event.request_id:match("^[a-z0-9-]+$")
+        or #event.request_id ~= 36 or #event.policy_revision ~= 64
+        or not event.policy_revision:match("^[0-9a-f]+$")) then
+        return nil
     end
     return result
 end
@@ -304,20 +315,30 @@ function opensearch_record(tag, timestamp, record)
             break
         end
     end
+    -- Gateway access logs start with level/time/scope. The audit key can be late
+    -- in the raw line, including when parsing or Kubernetes enrichment failed.
+    local route_denial = type(application) == "table" and application.mcp_grant_denial ~= nil
+    if route_denial or result.log:find('"mcp_grant_denial"%s*:') then
+        result.log = "grant_denial"
+    end
     if type(metadata) == "table" and type(metadata.pod_name) == "string"
         and type(application) == "table" then
         if metadata.namespace_name == "infra-agentgateway"
             and metadata.pod_name:match("^infra%-agentgateway%-gateway%-")
-            and metadata.container_name == "agentgateway"
-            and type(application.studio_mcp) == "table" then
-            result.studio_mcp = usage_envelope(application.studio_mcp, {"server", "tool"})
+            and metadata.container_name == "agentgateway" then
+            if route_denial and application.studio_mcp == nil and application.studio_websocket == nil
+                and application.grant_denial == nil and event == nil then
+                result.grant_denial = grant_denial(application.mcp_grant_denial, "route_authorization")
+            elseif result.log ~= "grant_denial" and type(application.studio_mcp) == "table" then
+                result.studio_mcp = usage_envelope(application.studio_mcp, {"server", "tool"})
+            end
         elseif metadata.namespace_name == "monitor-agentgateway-extproc"
             and metadata.pod_name:match("^monitor%-agentgateway%-extproc%-deployment%-")
-            and metadata.container_name == "extproc" then
+            and metadata.container_name == "extproc" and not route_denial then
             if event == "websocket_operation" then
                 result.studio_websocket = websocket_usage(application.studio_websocket)
             elseif event == "grant_denial" then
-                result.grant_denial = grant_denial(application.grant_denial)
+                result.grant_denial = grant_denial(application.grant_denial, "request_admission")
             end
         end
     end
