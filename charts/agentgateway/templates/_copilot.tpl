@@ -25,9 +25,12 @@
 
 {{- define "infra-agentgateway.validateCopilotProvider" -}}
 {{- $p := .provider -}}
-{{- include "infra-agentgateway.profileFields" (dict "name" "Copilot provider" "data" $p "fields" (list "signInHost" "subscriptionHosts" "modelsOnlyHosts" "inline" "nextEditModel" "reservedHosts" "clients" "discardHeaders" "discovery" "websocketControls")) -}}
+{{- include "infra-agentgateway.profileFields" (dict "name" "Copilot provider" "data" $p "fields" (list "signInHost" "subscriptionHosts" "modelsOnlyHosts" "inline" "reservedSuggestionModels" "reservedHosts" "clients" "discardHeaders" "discovery" "websocketControls")) -}}
 {{- include "infra-agentgateway.profileFields" (dict "name" "Copilot inline" "data" $p.inline "fields" (list "host" "engine")) -}}
-{{- include "infra-agentgateway.profileList" (dict "name" "Copilot suggestion models" "items" (list $p.inline.engine $p.nextEditModel) "pattern" `^[A-Za-z0-9][A-Za-z0-9._-]*$` "length" 104) -}}
+{{- if not (and (kindIs "slice" $p.reservedSuggestionModels) $p.reservedSuggestionModels) }}{{ fail "Copilot requires reserved suggestion models" }}{{ end -}}
+{{- $suggestions := prepend $p.reservedSuggestionModels $p.inline.engine -}}
+{{- include "infra-agentgateway.profileList" (dict "name" "Copilot suggestion models" "items" $suggestions "pattern" `^[A-Za-z0-9][A-Za-z0-9._-]*$` "length" 104) -}}
+{{- $_ := set $p "suggestionModels" $suggestions -}}
 {{- $d := $p.discovery -}}
 {{- include "infra-agentgateway.profileFields" (dict "name" "Copilot discovery" "data" $d "fields" (list "signInPaths" "modelPaths" "subscriptionPaths" "apiVersionPattern" "discardHeaders" "subscriptionDiscardHeaders")) -}}
 {{- include "infra-agentgateway.versionPattern" $d.apiVersionPattern -}}

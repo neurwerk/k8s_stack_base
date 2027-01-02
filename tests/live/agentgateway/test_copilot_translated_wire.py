@@ -723,12 +723,17 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
     async with AsyncExitStack() as stack:
         session = await stack.enter_async_context(mock_http_session(transport=httpx.MockTransport(analyze)))
         omit_model = False
+        substitute_model = None
 
         class Processor(ExtProcServicer):
             async def Process(self, request_iterator, context):
                 async for reply in super().Process(request_iterator, context):
                     if omit_model and reply.HasField("request_body"):
                         del reply.dynamic_metadata["neurwerk.request_context"]["resolved_model"]
+                    if substitute_model and reply.HasField("request_body"):
+                        facts = reply.dynamic_metadata["neurwerk.request_context"]
+                        assert facts["request_text_inspection"] == "scanned" and facts["destination_id"] == SUBSCRIPTION
+                        facts["requested_model"] = facts["resolved_model"] = substitute_model
                     if hold_scan and reply.HasField("request_body"):
                         assert reply.dynamic_metadata["neurwerk.request_context"]["request_text_inspection"] == "scanned"
                         scanned.set()
@@ -932,7 +937,8 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
                             {"path": endpoint.replace(ENGINE, "other")}, {"origin": BUSINESS},
                             *({"origin": BUSINESS, "path": "/chat/completions",
                                "payload": {"model": name, "messages": [{"role": "user", "content": TEXT}]}}
-                              for name in (ENGINE, "copilot-nes-oct")),
+                              for name in (ENGINE, "gpt-4o-copilot", "copilot-nes-oct", "copilot-nes-xtab",
+                                           "copilot-nes-lysithea-24", "nes-callisto")),
                             {"credential": "token wrong"}, {"payload": inline_payload(TEXT) | {"model": model}},
                             {"payload": inline_payload(TEXT) | {"extra": {"context": [{"text": TEXT}]}}}):
                 status, _ = await asyncio.to_thread(inline_post, **attempt)
@@ -981,6 +987,12 @@ async def test_translated_chat(tmp_path, engine_reply, case, monkeypatch):
             await rejected(403, "model_authorization_denied")
             assert scans == [destination] * 2
             omit_model = False
+            if case == "subscription":
+                # Exercise the gateway's own exclusion after a valid processor scan.
+                substitute_model = "copilot-nes-lysithea-24"
+                await rejected(403, "model_authorization_denied")
+                assert scans == [destination] * 3
+                substitute_model = None
             if challenge:
                 block = True
                 status, denial = await asyncio.to_thread(post, PROXY_KEY, PROVIDER_TOKEN)

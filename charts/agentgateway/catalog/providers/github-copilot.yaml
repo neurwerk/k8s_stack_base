@@ -7,8 +7,13 @@ modelsOnlyHosts: [api.individual.githubcopilot.com]
 inline:
   host: proxy.business.githubcopilot.com
   engine: gpt-41-copilot
-# Requires an explicit binding. Never use the open-ended conversation grant.
-nextEditModel: copilot-nes-oct
+# Reserved for suggestions. These names do not enable inference routes.
+reservedSuggestionModels:
+  - gpt-4o-copilot
+  - copilot-nes-oct
+  - copilot-nes-xtab
+  - copilot-nes-lysithea-24
+  - nes-callisto
 reservedHosts:
   - api.enterprise.githubcopilot.com
   - copilot-proxy.githubusercontent.com
