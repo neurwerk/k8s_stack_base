@@ -107,6 +107,10 @@ spec:
           studio_mcp: >-
             {{- include "infra-agentgateway.mcpUsage" . | nindent 12 }}
           {{- if .Values.aiGateway.enabled }}
+          {{- with include "infra-agentgateway.mcpGrantDenial" . }}
+          mcp_grant_denial: >-
+            {{- . | nindent 12 }}
+          {{- end }}
           {{- include "infra-agentgateway.aiTelemetry" . | nindent 10 }}
           {{- end }}
       {{- if .Values.guardrails.llmPolicyEngine.enabled }}
