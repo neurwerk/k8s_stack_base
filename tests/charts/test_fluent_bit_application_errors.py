@@ -82,10 +82,20 @@ local function project(ns, name, container, kind)
     application_error("kube.fixture", 123, record)
     local _, _, output = opensearch_record("kube.fixture", 123, record)
     assert(output.application == nil and output.studio_mcp == nil)
-    if output.studio_websocket then assert(output.log == "websocket_operation") end
+    if kind == "websocket_operation" then assert(output.log == kind) end
     return output.studio_websocket
 end
 local kind = "websocket_operation"
+local raw = '{{"event":"websocket_operation","studio_websocket":{{"principal_id":"person"}}}}'
+for _, record in ipairs({{
+    {{log = raw}},
+    {{log = raw, application = {{event = kind, studio_websocket = event}}}},
+}}) do
+    application_error("kube.fixture", 123, record)
+    local _, _, output = opensearch_record("kube.fixture", 123, record)
+    assert(output.log == kind and output.studio_websocket == nil)
+end
+assert(project(namespace, nil, "extproc", kind) == nil)
 assert(project("other", pod, "extproc", kind) == nil)
 assert(project(namespace, namespace .. "-other-abcde", "extproc", kind) == nil)
 assert(project(namespace, pod, "sidecar", kind) == nil)
@@ -104,6 +114,61 @@ assert(dims.app_id == nil and dims.tool == nil)
 event.input_tokens, event.output_tokens, event.total_tokens = -1, 0.5, {{nested = true}}
 usage = project(namespace, pod, "extproc", kind)
 assert(usage.input_tokens == nil and usage.output_tokens == nil and usage.total_tokens == nil)
+"""
+        subprocess.run(["lua", "-"], input=fixture, text=True, check=True, capture_output=True)
+
+    def test_grant_denials_keep_only_trusted_attribution_without_usage(self) -> None:
+        fixture = f"""
+dofile({json.dumps(str(CLASSIFIER))})
+local ns = "monitor-agentgateway-extproc"
+local pod = ns .. "-deployment-abc-123"
+local trusted = {{namespace_name = ns, pod_name = pod, container_name = "extproc"}}
+local audit = {{
+    request_id = "request-1", principal_id = "person", credential_id = "key-id",
+    credential_kind = "personal", binding_id = "copilot", entry_mode = "forward_proxy",
+    destination_kind = "model", destination_id = "remote/github/copilot/subscription",
+    provider_id = "github-copilot", protocol_profile = "github-copilot-responses-v1",
+    operation_id = "create", policy_revision = "revision", transport = "http",
+    decision = "permission_denied", stage = "request_admission",
+}}
+local raw = '{{"event":"grant_denial","grant_denial":{{"principal_id":"person"}}}}'
+local function project(meta, body)
+    local record = {{log = raw, application = body, kubernetes = meta}}
+    application_error("kube.fixture", 123, record)
+    local _, _, output = opensearch_record("kube.fixture", 123, record)
+    assert(output.log == "grant_denial" and output.application == nil)
+    assert(output.studio_websocket == nil and output.studio_mcp == nil)
+    return output.grant_denial
+end
+local event = {{event = "grant_denial", grant_denial = audit, kubernetes = trusted}}
+assert(project(nil, nil) == nil and project(nil, event) == nil)
+assert(project(trusted, nil) == nil)
+for _, bad in ipairs({{
+    {{"other", pod, "extproc"}}, {{ns, "other", "extproc"}}, {{ns, pod, "other"}},
+}}) do
+    assert(project({{namespace_name=bad[1], pod_name=bad[2], container_name=bad[3]}}, event) == nil)
+end
+assert(project(trusted, {{grant_denial = audit}}) == nil)
+audit.permissions, audit.payload, audit.input_tokens = {{"private"}}, "private", 15
+for _, transport in ipairs({{"http", "websocket"}}) do
+    audit.transport = transport
+    local projected = project(trusted, event)
+    assert(projected.permissions == nil and projected.payload == nil and projected.input_tokens == nil)
+    for k, v in pairs(audit) do
+        if k ~= "permissions" and k ~= "payload" and k ~= "input_tokens" then assert(projected[k] == v) end
+    end
+end
+for k, value in pairs({{request_id = {{}}, principal_id = "", decision = "allow", stage = "usage",
+                       credential_id = string.rep("a", 257), transport = "other"}}) do
+    local original = audit[k]
+    audit[k] = value
+    assert(project(trusted, event) == nil)
+    audit[k] = original
+end
+audit.credential_id = nil
+assert(project(trusted, event) == nil)
+audit.credential_kind = nil
+assert(project(trusted, event).principal_id == "person")
 """
         subprocess.run(["lua", "-"], input=fixture, text=True, check=True, capture_output=True)
 
