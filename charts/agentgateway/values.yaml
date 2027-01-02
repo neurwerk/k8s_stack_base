@@ -13,7 +13,7 @@ infraAgentgatewayWrapper:
 
   forwardProxy:
     # image pins the processor release containing the loopback CONNECT handler.
-    image: "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.33.0@sha256:d6fdb13b9092e6cca9af3d6040c611e530793d7037e5c36489bfa1aa86ed8218"
+    image: "ghcr.io/neurwerk/k8s-stack-agentgateway-extproc:0.34.0@sha256:8d12555d036602fa2125b94c2c8fa471d6678e699131dd892608d05e9f8c360c"
     # resources bound the handler independently of the gateway.
     resources:
       requests: {cpu: 25m, memory: 64Mi}
